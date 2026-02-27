@@ -1,0 +1,439 @@
+<!-- index.html -->
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Buffet Orders Mockup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased">
+  <div class="min-h-dvh">
+    <header class="sticky top-0 z-40 border-b border-white/10 bg-zinc-950/80 backdrop-blur">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <button id="btnDrawer" class="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10">
+            <i class="bi bi-list text-xl"></i>
+          </button>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 border border-white/10">
+              <i class="bi bi-basket2 text-lg"></i>
+            </span>
+            <div class="leading-tight">
+              <div class="text-sm font-semibold tracking-tight">Buffet Orders</div>
+              <div class="text-[11px] text-zinc-400">Mockup</div>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnSeed" class="inline-flex items-center gap-2 h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm">
+            <i class="bi bi-magic"></i><span class="hidden sm:inline">Cargar demo</span>
+          </button>
+          <button id="btnReset" class="inline-flex items-center gap-2 h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm">
+            <i class="bi bi-arrow-counterclockwise"></i><span class="hidden sm:inline">Reset</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-4 lg:py-6">
+      <div class="lg:grid lg:grid-cols-[280px_1fr] lg:gap-6">
+        <aside class="hidden lg:block">
+          <nav class="sticky top-20 space-y-3">
+            <div class="rounded-2xl border border-white/10 bg-white/5 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-sm font-semibold">Navegación</div>
+                  <div class="text-[11px] text-zinc-400">Pasos del flujo</div>
+                </div>
+                <span id="pillActive" class="text-[11px] px-2 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300">—</span>
+              </div>
+              <div class="mt-3 space-y-1" id="sidebarLinks"></div>
+            </div>
+
+            <div class="rounded-2xl border border-white/10 bg-white/5 p-3">
+              <div class="text-sm font-semibold">Hoy</div>
+              <div class="mt-2 grid grid-cols-2 gap-2">
+                <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div class="text-[11px] text-zinc-400">Pedidos</div>
+                  <div id="kpiOrders" class="text-lg font-semibold">0</div>
+                </div>
+                <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div class="text-[11px] text-zinc-400">Total</div>
+                  <div id="kpiTotal" class="text-lg font-semibold">$0</div>
+                </div>
+                <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div class="text-[11px] text-zinc-400">MP</div>
+                  <div id="kpiMP" class="text-lg font-semibold">$0</div>
+                </div>
+                <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <div class="text-[11px] text-zinc-400">Efectivo</div>
+                  <div id="kpiCash" class="text-lg font-semibold">$0</div>
+                </div>
+              </div>
+            </div>
+          </nav>
+        </aside>
+
+        <div class="lg:hidden">
+          <div id="drawerBackdrop" class="fixed inset-0 z-50 bg-black/60 hidden"></div>
+          <div id="drawer" class="fixed z-50 top-0 left-0 h-dvh w-[320px] max-w-[92vw] bg-zinc-950 border-r border-white/10 shadow-2xl hidden">
+            <div class="h-14 px-4 flex items-center justify-between border-b border-white/10">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 border border-white/10"><i class="bi bi-compass text-lg"></i></span>
+                <div class="leading-tight">
+                  <div class="text-sm font-semibold">Navegación</div>
+                  <div class="text-[11px] text-zinc-400">Pasos del flujo</div>
+                </div>
+              </div>
+              <button id="btnCloseDrawer" class="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="p-3 space-y-3">
+              <div class="rounded-2xl border border-white/10 bg-white/5 p-3">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Secciones</div>
+                  <span id="pillActiveSm" class="text-[11px] px-2 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300">—</span>
+                </div>
+                <div class="mt-3 space-y-1" id="sidebarLinksSm"></div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-white/5 p-3">
+                <div class="text-sm font-semibold">Hoy</div>
+                <div class="mt-2 grid grid-cols-2 gap-2">
+                  <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div class="text-[11px] text-zinc-400">Pedidos</div>
+                    <div id="kpiOrdersSm" class="text-lg font-semibold">0</div>
+                  </div>
+                  <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div class="text-[11px] text-zinc-400">Total</div>
+                    <div id="kpiTotalSm" class="text-lg font-semibold">$0</div>
+                  </div>
+                  <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div class="text-[11px] text-zinc-400">MP</div>
+                    <div id="kpiMPSm" class="text-lg font-semibold">$0</div>
+                  </div>
+                  <div class="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div class="text-[11px] text-zinc-400">Efectivo</div>
+                    <div id="kpiCashSm" class="text-lg font-semibold">$0</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <main class="space-y-4 lg:space-y-6">
+          <section class="rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div id="pageTitle" class="text-xl font-semibold tracking-tight">—</div>
+                <div id="pageSubtitle" class="text-sm text-zinc-400">—</div>
+              </div>
+              <div id="pageActions" class="flex flex-wrap items-center gap-2"></div>
+            </div>
+          </section>
+
+          <section id="view_abm" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-sm font-semibold">Productos y Combos</div>
+              <div class="flex items-center gap-2">
+                <button id="btnAddProduct" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-plus-lg"></i><span>Producto</span></button>
+                <button id="btnAddCombo" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-plus-square"></i><span>Combo</span></button>
+              </div>
+            </div>
+            <div class="mt-4 grid gap-3 lg:grid-cols-2">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Catálogo</div>
+                  <div class="text-[11px] text-zinc-400">Venta + despiece</div>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                  <div class="relative flex-1">
+                    <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+                    <input id="abmSearch" class="w-full h-10 pl-9 pr-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20" placeholder="Buscar..." />
+                  </div>
+                  <button id="btnExportAbm" class="h-10 w-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-box-arrow-up-right"></i></button>
+                </div>
+                <div id="abmList" class="mt-3 space-y-2"></div>
+              </div>
+
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Detalle</div>
+                  <div id="abmDetailHint" class="text-[11px] text-zinc-400">Seleccioná un ítem</div>
+                </div>
+                <div id="abmDetail" class="mt-3"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_menu" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Menú del día</div>
+                <div class="text-[11px] text-zinc-400">Visible para alumnos</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnAddToMenu" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-plus-lg"></i><span>Agregar</span></button>
+                <button id="btnClearMenu" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-trash3"></i><span>Vaciar</span></button>
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 lg:grid-cols-[1fr_360px]">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Items</div>
+                  <div class="text-[11px] text-zinc-400"><span id="menuCount">0</span> activos</div>
+                </div>
+                <div id="menuGrid" class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+              </div>
+
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Reglas rápidas</div>
+                <div class="mt-2 space-y-2 text-[13px] text-zinc-300">
+                  <div class="flex gap-2"><i class="bi bi-check2-circle text-zinc-400"></i><span>Solo lo marcado “Disponible” se muestra.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-lightning-charge text-zinc-400"></i><span>Combos suman despieces de sus componentes.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-shield-check text-zinc-400"></i><span>Stock cero: sugerir al alumno rehacer pedido.</span></div>
+                </div>
+                <div class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
+                  <div class="text-[11px] text-zinc-400">Vista alumno</div>
+                  <button data-nav="student" class="mt-2 w-full h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-phone"></i><span>Abrir menú</span></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_student" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Menú</div>
+                <div class="text-[11px] text-zinc-400">Carrito simple + ticket</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnOpenCart" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2">
+                  <i class="bi bi-cart3"></i><span>Carrito</span><span id="cartBadge" class="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 border border-white/10">0</span>
+                </button>
+              </div>
+            </div>
+            <div class="mt-4">
+              <div class="relative">
+                <i class="bi bi-search absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+                <input id="studentSearch" class="w-full h-11 pl-9 pr-3 rounded-2xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20" placeholder="Buscar en el menú..." />
+              </div>
+              <div id="studentGrid" class="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+            </div>
+          </section>
+
+          <section id="view_orders" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Gestión de pedidos</div>
+                <div class="text-[11px] text-zinc-400">Aceptar / Rechazar + estados</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="relative">
+                  <i class="bi bi-funnel absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+                  <select id="ordersFilter" class="h-10 pl-9 pr-8 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm">
+                    <option value="all">Todos</option>
+                    <option value="created">Creado</option>
+                    <option value="accepted">Aceptado</option>
+                    <option value="rejected">Rechazado</option>
+                    <option value="paid">Pagado</option>
+                    <option value="ready">Listo armado</option>
+                    <option value="done">Finalizado</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 lg:grid-cols-[1fr_360px]">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div id="ordersList" class="space-y-2"></div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Detalle</div>
+                <div id="orderDetail" class="mt-3 text-sm text-zinc-300"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_cash" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Caja</div>
+                <div class="text-[11px] text-zinc-400">Buscar ticket + marcar pagado</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="relative">
+                  <i class="bi bi-hash absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"></i>
+                  <input id="cashTicket" class="h-10 w-56 max-w-[60vw] pl-9 pr-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Ticket (ej: A1B2C3)" />
+                </div>
+                <button id="btnCashFind" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-search"></i><span>Buscar</span></button>
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 lg:grid-cols-[1fr_360px]">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Pendientes efectivo</div>
+                  <div class="text-[11px] text-zinc-400" id="cashPendingCount">0</div>
+                </div>
+                <div id="cashList" class="mt-3 space-y-2"></div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Acción rápida</div>
+                <div class="mt-3 space-y-2 text-sm text-zinc-300">
+                  <div class="flex gap-2"><i class="bi bi-person-check text-zinc-400"></i><span>Alumno dice ticket, cobrás y marcás pagado.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-receipt text-zinc-400"></i><span>El pedido pasa a producción al estar aceptado + pagado.</span></div>
+                </div>
+                <button data-nav="orders" class="mt-4 w-full h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-kanban"></i><span>Ir a pedidos</span></button>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_kitchen" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Cocina</div>
+                <div class="text-[11px] text-zinc-400">Totales agregados + estado</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnKitchenReset" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-arrow-repeat"></i><span>Recalcular</span></button>
+              </div>
+            </div>
+            <div class="mt-4 grid gap-3 lg:grid-cols-[360px_1fr]">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Resumen</div>
+                <div class="mt-3 grid grid-cols-2 gap-2">
+                  <div class="rounded-xl border border-white/10 bg-white/5 p-3">
+                    <div class="text-[11px] text-zinc-400">Pedidos en producción</div>
+                    <div id="kitchenOrders" class="text-lg font-semibold">0</div>
+                  </div>
+                  <div class="rounded-xl border border-white/10 bg-white/5 p-3">
+                    <div class="text-[11px] text-zinc-400">Items únicos</div>
+                    <div id="kitchenItems" class="text-lg font-semibold">0</div>
+                  </div>
+                </div>
+                <div class="mt-3 text-[13px] text-zinc-300 space-y-2">
+                  <div class="flex gap-2"><i class="bi bi-check2-square text-zinc-400"></i><span>“Terminado” habilita pedidos para armado.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-exclamation-triangle text-zinc-400"></i><span>“Incidente” bloquea y avisa.</span></div>
+                </div>
+                <button data-nav="assembly" class="mt-4 w-full h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-box-seam"></i><span>Ir a armado</span></button>
+              </div>
+
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Tabla</div>
+                  <div class="text-[11px] text-zinc-400">Despiece total</div>
+                </div>
+                <div class="mt-3 overflow-hidden rounded-2xl border border-white/10">
+                  <table class="w-full text-sm">
+                    <thead class="bg-white/5 text-zinc-300">
+                      <tr>
+                        <th class="text-left px-3 py-2 font-medium">Item</th>
+                        <th class="text-left px-3 py-2 font-medium">Cantidad</th>
+                        <th class="text-left px-3 py-2 font-medium">Estado</th>
+                        <th class="text-right px-3 py-2 font-medium">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody id="kitchenTable" class="divide-y divide-white/10"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_assembly" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Armado y entrega</div>
+                <div class="text-[11px] text-zinc-400">Pedidos armables → finalizados</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnAssemblyRefresh" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-arrow-repeat"></i><span>Actualizar</span></button>
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 lg:grid-cols-[1fr_360px]">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="flex items-center justify-between">
+                  <div class="text-sm font-semibold">Armables</div>
+                  <div class="text-[11px] text-zinc-400" id="assemblyCount">0</div>
+                </div>
+                <div id="assemblyList" class="mt-3 space-y-2"></div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Estados</div>
+                <div class="mt-3 space-y-2 text-sm text-zinc-300">
+                  <div class="flex gap-2"><i class="bi bi-circle text-zinc-400"></i><span>Pagado + aceptado → cocina.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-circle-half text-zinc-400"></i><span>Componentes listos → armable.</span></div>
+                  <div class="flex gap-2"><i class="bi bi-check2-circle text-zinc-400"></i><span>Finalizado / entregado → cierre.</span></div>
+                </div>
+                <button data-nav="summary" class="mt-4 w-full h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-graph-up"></i><span>Ver resumen</span></button>
+              </div>
+            </div>
+          </section>
+
+          <section id="view_summary" class="view rounded-3xl border border-white/10 bg-white/5 p-4 lg:p-6 hidden">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-semibold">Cierre del día</div>
+                <div class="text-[11px] text-zinc-400">Totales + estados</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnPrint" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-printer"></i><span>Imprimir</span></button>
+              </div>
+            </div>
+
+            <div class="mt-4 grid gap-3 lg:grid-cols-3">
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Totales</div>
+                <div class="mt-3 space-y-2 text-sm text-zinc-300">
+                  <div class="flex items-center justify-between"><span>Pedidos</span><span id="sumOrders" class="font-semibold text-zinc-100">0</span></div>
+                  <div class="flex items-center justify-between"><span>Aceptados</span><span id="sumAccepted" class="font-semibold text-zinc-100">0</span></div>
+                  <div class="flex items-center justify-between"><span>Rechazados</span><span id="sumRejected" class="font-semibold text-zinc-100">0</span></div>
+                  <div class="flex items-center justify-between"><span>Finalizados</span><span id="sumDone" class="font-semibold text-zinc-100">0</span></div>
+                </div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Pagos</div>
+                <div class="mt-3 space-y-2 text-sm text-zinc-300">
+                  <div class="flex items-center justify-between"><span>Total</span><span id="sumTotal" class="font-semibold text-zinc-100">$0</span></div>
+                  <div class="flex items-center justify-between"><span>Mercado Pago</span><span id="sumMP" class="font-semibold text-zinc-100">$0</span></div>
+                  <div class="flex items-center justify-between"><span>Efectivo</span><span id="sumCash" class="font-semibold text-zinc-100">$0</span></div>
+                </div>
+              </div>
+              <div class="rounded-2xl border border-white/10 bg-black/20 p-4">
+                <div class="text-sm font-semibold">Estado cocina</div>
+                <div class="mt-3 space-y-2 text-sm text-zinc-300">
+                  <div class="flex items-center justify-between"><span>Items terminados</span><span id="sumKitchenDone" class="font-semibold text-zinc-100">0</span></div>
+                  <div class="flex items-center justify-between"><span>Incidentes</span><span id="sumKitchenIssues" class="font-semibold text-zinc-100">0</span></div>
+                </div>
+                <div class="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3">
+                  <div class="text-[11px] text-zinc-400">Siguiente</div>
+                  <button data-nav="abm" class="mt-2 w-full h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-gear"></i><span>Volver a setup</span></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+              <div class="flex items-center justify-between">
+                <div class="text-sm font-semibold">Pedidos</div>
+                <div class="text-[11px] text-zinc-400">Listado del día</div>
+              </div>
+              <div id="summaryList" class="mt-3 space-y-2"></div>
+            </div>
+          </section>
+
+          <footer class="py-8 text-center text-[11px] text-zinc-500">
+            Hecho Dafood
+          </footer>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
