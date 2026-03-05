@@ -1,967 +1,1151 @@
-// app.js
-const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const money=n=>`$${Math.round(n).toLocaleString("es-AR")}`;
-const uid=()=>Math.random().toString(36).slice(2,8).toUpperCase()+Math.random().toString(36).slice(2,4).toUpperCase();
-const now=()=>new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
-const toast=(title,icon="success")=>Swal.fire({toast:true,position:"top",showConfirmButton:false,timer:1600,timerProgressBar:true,icon,title,background:"#0a0a0a",color:"#e4e4e7"});
-const confirmSwal=(title,text)=>Swal.fire({title,text,icon:"question",showCancelButton:true,confirmButtonText:"OK",cancelButtonText:"Cancelar",background:"#0a0a0a",color:"#e4e4e7",confirmButtonColor:"#27272a",cancelButtonColor:"#18181b"});
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const fmt = (n) => new Intl.NumberFormat("es-AR").format(n)
+const now = () => new Date().toISOString()
+const uid = () => crypto.getRandomValues(new Uint32Array(2)).join("").slice(0, 10)
 
-const links=[
-  {k:"abm",t:"ABM",s:"Productos/Combos",i:"bi-sliders"},
-  {k:"menu",t:"Menú",s:"Menú del día",i:"bi-card-list"},
-  {k:"student",t:"Alumno",s:"Pedido",i:"bi-phone"},
-  {k:"orders",t:"Pedidos",s:"Gestión",i:"bi-kanban"},
-  {k:"cash",t:"Caja",s:"Efectivo",i:"bi-cash-coin"},
-  {k:"kitchen",t:"Cocina",s:"Totales",i:"bi-egg-fried"},
-  {k:"assembly",t:"Armado",s:"Entrega",i:"bi-box-seam"},
-  {k:"summary",t:"Cierre",s:"Resumen",i:"bi-clipboard-data"}
-];
+const LS = {
+  get: (k, d) => {
+    try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d }
+  },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  del: (k) => localStorage.removeItem(k),
+}
 
-const store={
-  active:"abm",
-  abm:[],
-  menu:[],
-  cart:[],
-  orders:[],
-  kitchen:{}
-};
+const SESSION_KEY = "devfalls_session"
+const STATE_KEY = "devfalls_state"
 
-const seed=()=>{
-  store.abm=[
-    {id:"P1",type:"product",name:"Milanesa",price:1800,unit:"unidad",category:"Plato",components:[{name:"Milanesa",qty:1,u:"u"}],active:true},
-    {id:"P2",type:"product",name:"Papas fritas",price:1200,unit:"porción",category:"Guarnición",components:[{name:"Papas fritas",qty:1,u:"porción"}],active:true},
-    {id:"P3",type:"product",name:"Empanada",price:700,unit:"unidad",category:"Snack",components:[{name:"Empanada",qty:1,u:"u"}],active:true},
-    {id:"P4",type:"product",name:"Pizza",price:2200,unit:"porción",category:"Plato",components:[{name:"Pizza",qty:1,u:"porción"}],active:true},
-    {id:"P5",type:"product",name:"Ensalada",price:1500,unit:"porción",category:"Plato",components:[{name:"Ensalada",qty:1,u:"porción"}],active:true},
-    {id:"C1",type:"combo",name:"Mila + Papas",price:2700,unit:"combo",category:"Combo",components:[{name:"Milanesa",qty:2,u:"u"},{name:"Papas fritas",qty:1,u:"porción"}],active:true},
-    {id:"C2",type:"combo",name:"Pizza + Empanada",price:2700,unit:"combo",category:"Combo",components:[{name:"Pizza",qty:1,u:"porción"},{name:"Empanada",qty:1,u:"u"}],active:true}
-  ];
-  store.menu=["P1","P2","P3","P4","P5","C1","C2"];
-  store.cart=[];
-  store.orders=[
-    mkOrder([{id:"C1",qty:1},{id:"P3",qty:2}],{pay:"mp",paid:true,accepted:true}),
-    mkOrder([{id:"P4",qty:1},{id:"P3",qty:1}],{pay:"cash",paid:false,accepted:true}),
-    mkOrder([{id:"P1",qty:1},{id:"P2",qty:1}],{pay:"mp",paid:true,accepted:false})
-  ];
-  store.orders[2].rejected={at:now(),reason:"Sin stock de papas",refund:true,note:"Rehacé el pedido sin Papas fritas"};
-  store.kitchen={};
-};
+const Status = {
+  CREATED: "Creada",
+  PENDING_PAYMENT: "Pendiente pago",
+  PAID: "Pagada",
+  ACCEPTED: "Aceptada",
+  REJECTED: "Rechazada",
+  CANCELLED: "Cancelada",
+  PREPARING: "En preparación",
+  READY_TO_ASSEMBLE: "Armable",
+  ASSEMBLING: "En armado",
+  READY: "Lista",
+  DELIVERED: "Entregada",
+  INCIDENT: "Incidencia",
+}
 
-const mkOrder=(items,{pay="cash",paid=false,accepted=null}={})=>{
-  const id=uid();
-  const o={
-    id,
-    ticket:id,
-    at:now(),
-    pay,
-    paid,
-    accepted,
-    status:"created",
-    items:items.map(x=>({...x})),
-    history:[{t:now(),s:"Creado"}],
-    rejected:null,
-    done:false
-  };
-  if(accepted===true){o.status="accepted";o.history.push({t:now(),s:"Aceptado"})}
-  if(accepted===false){o.status="rejected";o.history.push({t:now(),s:"Rechazado"})}
-  if(paid){o.history.push({t:now(),s:"Pagado"})}
-  return o;
-};
+const seedState = () => ({
+  menu: {
+    date: new Date().toLocaleDateString("es-AR"),
+    published: true,
+    window: { from: "10:30", to: "13:30" },
+    items: [
+      { id: "i1", name: "Milanesa con puré", price: 3500, available: 40, operational: [{ k: "milanesa", qty: 1 }, { k: "pure", qty: 1 }] },
+      { id: "i2", name: "Arroz con pollo", price: 3200, available: 45, operational: [{ k: "arroz", qty: 1 }, { k: "pollo", qty: 1 }] },
+      { id: "i3", name: "Empanadas (x2)", price: 2800, available: 60, operational: [{ k: "empanada", qty: 2 }] },
+      { id: "i4", name: "Agua", price: 900, available: 120, operational: [{ k: "agua", qty: 1 }] },
+    ],
+  },
+  orders: [],
+  kitchen: {
+    stock: {
+      milanesa: { name: "Milanesa", required: 0, done: 0 },
+      pure: { name: "Puré", required: 0, done: 0 },
+      arroz: { name: "Arroz", required: 0, done: 0 },
+      pollo: { name: "Pollo", required: 0, done: 0 },
+      empanada: { name: "Empanada", required: 0, done: 0 },
+      agua: { name: "Agua", required: 0, done: 0 },
+    },
+  },
+  assembly: { locks: {} },
+  delivery: { history: [] },
+  metrics: {
+    kpis: { avgPrepMin: 14, avgAssembleMin: 6, incidentsRate: 2.1, throughput: 78 },
+    charts: {
+      ordersByStatus: { labels: Object.values(Status), values: [] },
+      topItems: { labels: ["Milanesa", "Arroz+Pollo", "Empanadas", "Agua"], values: [22, 17, 31, 44] },
+    },
+  },
+})
 
-const getItemById=id=>store.abm.find(x=>x.id===id);
-const menuItems=()=>store.menu.map(getItemById).filter(Boolean);
-const orderTotal=o=>o.items.reduce((sum,it)=>sum+(getItemById(it.id)?.price||0)*it.qty,0);
-const orderLabel=o=>{
-  const a=o.accepted===true?"Aceptado":o.accepted===false?"Rechazado":"Pendiente";
-  const p=o.paid?"Pagado":"No pagado";
-  const pay=o.pay==="mp"?"MP":"Efectivo";
-  const d=o.done?"Finalizado":"—";
-  return `${a} · ${p} · ${pay} · ${d}`;
-};
-const statusPill=(txt,mode="neutral")=>{
-  const m={
-    ok:"bg-emerald-500/10 border-emerald-500/20 text-emerald-200",
-    warn:"bg-amber-500/10 border-amber-500/20 text-amber-200",
-    bad:"bg-rose-500/10 border-rose-500/20 text-rose-200",
-    neutral:"bg-white/5 border-white/10 text-zinc-200"
-  }[mode]||m.neutral;
-  return `<span class="text-[11px] px-2 py-0.5 rounded-full border ${m}">${txt}</span>`;
-};
+const state = LS.get(STATE_KEY, seedState())
+const save = () => LS.set(STATE_KEY, state)
 
-const drawer={open:()=>{$("#drawer").classList.remove("hidden");$("#drawerBackdrop").classList.remove("hidden")},close:()=>{$("#drawer").classList.add("hidden");$("#drawerBackdrop").classList.add("hidden")}};
+const session = () => LS.get(SESSION_KEY, null)
+const setSession = (s) => LS.set(SESSION_KEY, s)
+const clearSession = () => LS.del(SESSION_KEY)
 
-const setActive=k=>{
-  store.active=k;
-  $$(".view").forEach(v=>v.classList.add("hidden"));
-  $(`#view_${k}`)?.classList.remove("hidden");
-  $("#pillActive").textContent=k.toUpperCase();
-  $("#pillActiveSm").textContent=k.toUpperCase();
-  const meta=links.find(x=>x.k===k);
-  $("#pageTitle").textContent=meta?`${meta.t}`:"—";
-  $("#pageSubtitle").textContent=meta?meta.s:"—";
-  render();
-};
+const auth = {
+  login: (u, p) => {
+    const roles = ["admin", "caja", "cocina", "armado"]
+    if (!roles.includes((u || "").trim())) return null
+    if ((p || "").trim() !== "devfalls") return null
+    return { user: u.trim(), role: u.trim(), at: now() }
+  },
+}
 
-const navBtn=(x,small=false)=>{
-  const active=store.active===x.k;
-  const cls=active?"bg-white/10 border-white/20":"bg-white/5 border-white/10 hover:bg-white/10";
-  return `<button data-nav="${x.k}" class="w-full h-11 px-3 rounded-2xl border ${cls} flex items-center gap-3 text-left">
-    <span class="w-9 h-9 rounded-xl border border-white/10 bg-black/20 inline-flex items-center justify-center"><i class="bi ${x.i}"></i></span>
-    <span class="flex-1">
-      <span class="block text-sm font-medium leading-none">${x.t}</span>
-      <span class="block text-[11px] text-zinc-400 mt-1">${x.s}</span>
-    </span>
-    <i class="bi bi-chevron-right text-zinc-500"></i>
-  </button>`;
-};
+const routes = ["menu", "shop", "orders", "kitchen", "assembly", "delivery", "metrics"]
+let route = "menu"
+let charts = {}
 
-const bindNav=()=>{
-  const html=links.map(x=>navBtn(x)).join("");
-  $("#sidebarLinks").innerHTML=html;
-  $("#sidebarLinksSm").innerHTML=html;
-  $$("[data-nav]").forEach(b=>b.onclick=()=>{setActive(b.dataset.nav);drawer.close()});
-};
+const badge = (t, variant = "light") => `<span class="badge badge-${variant}">${t}</span>`
+const money = (n) => `$ ${fmt(n)}`
+const roleLabel = (r) => ({ admin: "Administrador", caja: "Caja / Buffet", cocina: "Cocina", armado: "Armado" }[r] || r)
 
-const kpis=()=>{
-  const paid=store.orders.filter(o=>o.paid&&o.accepted===true);
-  const total=paid.reduce((s,o)=>s+orderTotal(o),0);
-  const mp=paid.filter(o=>o.pay==="mp").reduce((s,o)=>s+orderTotal(o),0);
-  const cash=paid.filter(o=>o.pay==="cash").reduce((s,o)=>s+orderTotal(o),0);
-  $("#kpiOrders").textContent=String(store.orders.length);
-  $("#kpiTotal").textContent=money(total);
-  $("#kpiMP").textContent=money(mp);
-  $("#kpiCash").textContent=money(cash);
-  $("#kpiOrdersSm").textContent=String(store.orders.length);
-  $("#kpiTotalSm").textContent=money(total);
-  $("#kpiMPSm").textContent=money(mp);
-  $("#kpiCashSm").textContent=money(cash);
-};
+const computeKitchenRequired = () => {
+  Object.values(state.kitchen.stock).forEach((x) => (x.required = 0))
+  const eligible = state.orders.filter((o) => o.paid && o.accepted && ![Status.REJECTED, Status.CANCELLED].includes(o.status))
+  for (const o of eligible) {
+    for (const it of o.items) {
+      const menuItem = state.menu.items.find((m) => m.id === it.itemId)
+      for (const op of menuItem.operational) {
+        const k = state.kitchen.stock[op.k]
+        if (k) k.required += op.qty * it.qty
+      }
+    }
+  }
+}
 
-const actions=()=>{
-  const map={
-    abm:[{id:"btnAddProductTop",icon:"bi-plus-lg",txt:"Producto",on:()=>$("#btnAddProduct").click()},{id:"btnAddComboTop",icon:"bi-plus-square",txt:"Combo",on:()=>$("#btnAddCombo").click()}],
-    menu:[{id:"btnAddToMenuTop",icon:"bi-plus-lg",txt:"Agregar",on:()=>$("#btnAddToMenu").click()}],
-    student:[{id:"btnCartTop",icon:"bi-cart3",txt:"Carrito",on:()=>$("#btnOpenCart").click()}],
-    orders:[],
-    cash:[],
-    kitchen:[{id:"btnKitchenTop",icon:"bi-arrow-repeat",txt:"Recalcular",on:()=>$("#btnKitchenReset").click()}],
-    assembly:[{id:"btnAssemblyTop",icon:"bi-arrow-repeat",txt:"Actualizar",on:()=>$("#btnAssemblyRefresh").click()}],
-    summary:[]
-  }[store.active]||[];
-  $("#pageActions").innerHTML=map.map(a=>`<button id="${a.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi ${a.icon}"></i><span>${a.txt}</span></button>`).join("");
-  map.forEach(a=>{$(`#${a.id}`)&&( $(`#${a.id}`).onclick=a.on )});
-};
+const computeArmable = () => {
+  computeKitchenRequired()
+  const availableOps = Object.fromEntries(Object.entries(state.kitchen.stock).map(([k, v]) => [k, Math.max(0, v.done)]))
+  const canMakeOrder = (o) => {
+    const need = {}
+    for (const it of o.items) {
+      const menuItem = state.menu.items.find((m) => m.id === it.itemId)
+      for (const op of menuItem.operational) need[op.k] = (need[op.k] || 0) + op.qty * it.qty
+    }
+    return Object.entries(need).every(([k, q]) => (availableOps[k] || 0) >= q)
+  }
+  const eligible = state.orders.filter((o) => o.paid && o.accepted && ![Status.REJECTED, Status.CANCELLED].includes(o.status))
+  eligible.forEach((o) => {
+    if (o.status === Status.ACCEPTED) o.status = Status.PREPARING
+    if (canMakeOrder(o)) o.status = Status.READY_TO_ASSEMBLE
+  })
+}
 
-const renderABM=()=>{
-  const q=($("#abmSearch").value||"").trim().toLowerCase();
-  const list=store.abm.filter(x=>!q||`${x.name} ${x.category} ${x.type}`.toLowerCase().includes(q));
-  $("#abmList").innerHTML=list.map(x=>{
-    const tag=x.type==="combo"?statusPill("Combo","neutral"):statusPill("Producto","neutral");
-    const st=x.active?statusPill("Activo","ok"):statusPill("Inactivo","warn");
-    return `<button data-abm="${x.id}" class="w-full text-left rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 p-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="font-medium">${x.name}</div>
-        <div class="flex items-center gap-1">${tag}${st}</div>
-      </div>
-      <div class="mt-2 flex items-center justify-between text-[12px] text-zinc-400">
-        <span>${x.category} · ${x.unit}</span>
-        <span class="font-medium text-zinc-200">${money(x.price)}</span>
-      </div>
-    </button>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">Sin resultados</div>`;
-  $$("[data-abm]").forEach(b=>b.onclick=()=>showABMDetail(b.dataset.abm));
-};
+const stats = () => {
+  const total = state.orders.length
+  const paid = state.orders.filter((o) => o.paid).length
+  const accepted = state.orders.filter((o) => o.accepted).length
+  const armable = state.orders.filter((o) => o.status === Status.READY_TO_ASSEMBLE).length
+  $("#statOrders").textContent = total
+  $("#statPaid").textContent = paid
+  $("#statAccepted").textContent = accepted
+  $("#statArmable").textContent = armable
+}
 
-const showABMDetail=id=>{
-  const x=getItemById(id);
-  if(!x) return;
-  $("#abmDetailHint").textContent=x.id;
-  const comp=x.components.map(c=>`<div class="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-    <span class="text-sm">${c.name}</span>
-    <span class="text-[12px] text-zinc-300">${c.qty}${c.u}</span>
-  </div>`).join("");
-  const inMenu=store.menu.includes(x.id);
-  $("#abmDetail").innerHTML=`
-    <div class="rounded-2xl border border-white/10 bg-white/5 p-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="text-base font-semibold">${x.name}</div>
-          <div class="text-[12px] text-zinc-400 mt-1">${x.type==="combo"?"Combo":"Producto"} · ${x.category} · ${x.unit}</div>
-        </div>
-        <div class="text-right">
-          <div class="text-lg font-semibold">${money(x.price)}</div>
-          <div class="mt-1">${x.active?statusPill("Activo","ok"):statusPill("Inactivo","warn")}</div>
-        </div>
-      </div>
-      <div class="mt-4">
-        <div class="text-[11px] text-zinc-400 mb-2">Despiece (para cocina)</div>
-        <div class="space-y-2">${comp||`<div class="text-sm text-zinc-400">—</div>`}</div>
-      </div>
-      <div class="mt-4 flex flex-wrap gap-2">
-        <button data-toggle-active="${x.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2">
-          <i class="bi ${x.active?"bi-eye-slash":"bi-eye"}"></i><span>${x.active?"Desactivar":"Activar"}</span>
-        </button>
-        <button data-edit="${x.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2">
-          <i class="bi bi-pencil"></i><span>Editar</span>
-        </button>
-        <button data-menu-toggle="${x.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2">
-          <i class="bi ${inMenu?"bi-dash-lg":"bi-plus-lg"}"></i><span>${inMenu?"Quitar de menú":"Agregar al menú"}</span>
-        </button>
-        <button data-delete="${x.id}" class="h-10 px-3 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 text-sm inline-flex items-center gap-2 text-rose-200">
-          <i class="bi bi-trash3"></i><span>Eliminar</span>
-        </button>
-      </div>
-    </div>
-  `;
-  $("[data-toggle-active]")?.addEventListener("click",()=>{x.active=!x.active;toast(x.active?"Activado":"Desactivado");render()});
-  $("[data-menu-toggle]")?.addEventListener("click",()=>{toggleMenu(x.id);render();toast(store.menu.includes(x.id)?"Agregado al menú":"Quitado del menú")});
-  $("[data-delete]")?.addEventListener("click",async()=>{
-    const ok=(await confirmSwal("Eliminar","Se elimina del catálogo y del menú")).isConfirmed;
-    if(!ok) return;
-    store.abm=store.abm.filter(a=>a.id!==x.id);
-    store.menu=store.menu.filter(m=>m!==x.id);
-    $("#abmDetail").innerHTML="";
-    $("#abmDetailHint").textContent="Seleccioná un ítem";
-    toast("Eliminado");
-    render();
-  });
-  $("[data-edit]")?.addEventListener("click",()=>editItem(x.id));
-};
+const navSetActive = () => {
+  $$("[data-route]").forEach((b) => b.classList.remove("active-nav"))
+  $(`[data-route="${route}"]`)?.classList.add("active-nav")
+}
 
-const toggleMenu=id=>{
-  store.menu=store.menu.includes(id)?store.menu.filter(x=>x!==id):[id,...store.menu];
-};
+const pageMeta = (t, s) => {
+  $("#pageTitle").textContent = t
+  $("#pageSubtitle").textContent = s
+}
 
-const abmForm=async(type,existing=null)=>{
-  const isEdit=!!existing;
-  const t=type==="combo"?"Combo":"Producto";
-  const cats=[...new Set(store.abm.map(x=>x.category))].filter(Boolean);
-  const optCats=cats.map(c=>`<option value="${c}">${c}</option>`).join("");
-  const base=existing||{id:(type==="combo"?"C":"P")+Math.random().toString(36).slice(2,4).toUpperCase(),type,name:"",price:0,unit:type==="combo"?"combo":"unidad",category:type==="combo"?"Combo":"Plato",components:[],active:true};
-  const html=`
-    <div class="text-left">
-      <div class="grid gap-3">
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[11px] text-zinc-400">Nombre</label>
-            <input id="f_name" value="${base.name||""}" class="mt-1 w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm"/>
+const render = () => {
+  navSetActive()
+  stats()
+  const el = $("#content")
+  if (!el) return
+  const role = session()?.role || "admin"
+  const lock = (only) => only.includes(role)
+  const deny = (msg) => `<div class="card border border-black/10 p-8 shadow-soft"><div class="text-xl font-black">Acceso restringido</div><div class="text-gray-500 mt-2">${msg}</div></div>`
+
+  if (route === "menu") {
+    pageMeta("Menú", "Publicación, disponibilidad y ventana horaria")
+    const m = state.menu
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="card border border-black/10 p-6 shadow-soft lg:col-span-2">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Menú del día</div>
+              <div class="text-2xl font-black tracking-tight mt-1">${m.date}</div>
+              <div class="text-sm text-gray-500 mt-1">Ventana: <span class="font-semibold text-gray-900">${m.window.from}–${m.window.to}</span></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnTogglePublish" class="btn ${m.published ? "btn-primary" : "btn-ghost ring-soft"}">
+                <i class="bi ${m.published ? "bi-eye-fill" : "bi-eye-slash"}"></i> ${m.published ? "Publicado" : "No publicado"}
+              </button>
+              <button id="btnClone" class="btn btn-ghost ring-soft"><i class="bi bi-files"></i> Clonar</button>
+            </div>
           </div>
-          <div>
-            <label class="text-[11px] text-zinc-400">Precio</label>
-            <input id="f_price" type="number" min="0" value="${Number(base.price||0)}" class="mt-1 w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm"/>
+
+          <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Item</th><th>Precio</th><th>Disp.</th><th>Operativo</th><th></th></tr></thead>
+              <tbody>
+                ${m.items.map((it) => `
+                  <tr>
+                    <td class="font-semibold">${it.name}</td>
+                    <td>${money(it.price)}</td>
+                    <td>${badge(it.available > 0 ? `${it.available}` : "Agotado", it.available > 0 ? "light" : "dark")}</td>
+                    <td class="text-sm text-gray-600">${it.operational.map((o) => `${state.kitchen.stock[o.k]?.name || o.k}×${o.qty}`).join(" · ")}</td>
+                    <td class="text-right">
+                      <button class="btn btn-ghost ring-soft" data-action="toggleItem" data-id="${it.id}">
+                        <i class="bi bi-arrow-left-right"></i> ${it.available > 0 ? "Agotar" : "Reactivar"}
+                      </button>
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="text-[11px] text-zinc-400">Categoría</label>
-            <input id="f_cat" list="cats" value="${base.category||""}" class="mt-1 w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm"/>
-            <datalist id="cats">${optCats}</datalist>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Acciones rápidas</div>
+          <div class="mt-4 grid gap-2">
+            <button id="btnNewItem" class="btn btn-primary justify-center"><i class="bi bi-plus-circle"></i> Agregar item</button>
+            <button id="btnSetWindow" class="btn btn-ghost ring-soft justify-center"><i class="bi bi-clock"></i> Cambiar ventana</button>
+            <button id="btnAudit" class="btn btn-ghost ring-soft justify-center"><i class="bi bi-shield-check"></i> Ver trazabilidad</button>
           </div>
-          <div>
-            <label class="text-[11px] text-zinc-400">Unidad venta</label>
-            <select id="f_unit" class="mt-1 w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm">
-              ${["unidad","porción",type==="combo"?"combo":null].filter(Boolean).map(u=>`<option value="${u}" ${u===base.unit?"selected":""}>${u}</option>`).join("")}
-            </select>
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Regla</div>
+            <div class="text-sm text-gray-500 mt-1">Solo lo <span class="font-semibold text-gray-900">publicado</span> es visible para compra.</div>
           </div>
         </div>
-        <div class="rounded-2xl border border-white/10 bg-black/20 p-3">
+      </div>
+    `
+    $("#btnTogglePublish").onclick = async () => {
+      if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
+      state.menu.published = !state.menu.published
+      save()
+      render()
+    }
+    $("#btnClone").onclick = async () => Swal.fire({ icon: "success", title: "Clonado", text: "Menú duplicado (mock)" })
+    $("#btnNewItem").onclick = async () => {
+      if (!lock(["admin"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin" })
+      const { value } = await Swal.fire({
+        title: "Nuevo item",
+        html: `<div class="grid gap-2 text-left">
+          <input id="nName" class="input" placeholder="Nombre" />
+          <input id="nPrice" class="input" placeholder="Precio" inputmode="numeric" />
+          <input id="nAvail" class="input" placeholder="Disponible" inputmode="numeric" />
+        </div>`,
+        focusConfirm: false,
+        preConfirm: () => ({
+          name: $("#nName").value.trim(),
+          price: Number($("#nPrice").value),
+          available: Number($("#nAvail").value),
+        }),
+        confirmButtonText: "Crear",
+        showCancelButton: true,
+      })
+      if (!value?.name || !value.price || !Number.isFinite(value.available)) return
+      state.menu.items.unshift({ id: `i${uid()}`, name: value.name, price: value.price, available: value.available, operational: [{ k: "agua", qty: 1 }] })
+      save()
+      render()
+    }
+    $("#btnSetWindow").onclick = async () => {
+      if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
+      const { value } = await Swal.fire({
+        title: "Ventana horaria",
+        html: `<div class="grid gap-2 text-left">
+          <input id="wFrom" class="input" value="${state.menu.window.from}" />
+          <input id="wTo" class="input" value="${state.menu.window.to}" />
+        </div>`,
+        preConfirm: () => ({ from: $("#wFrom").value.trim(), to: $("#wTo").value.trim() }),
+        confirmButtonText: "Guardar",
+        showCancelButton: true,
+      })
+      if (!value?.from || !value?.to) return
+      state.menu.window = value
+      save()
+      render()
+    }
+    $("#btnAudit").onclick = async () => Swal.fire({ icon: "info", title: "Trazabilidad", text: "Eventos y cambios de menú (mock)" })
+    $$('[data-action="toggleItem"]').forEach((b) => {
+      b.onclick = async () => {
+        if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
+        const id = b.dataset.id
+        const it = state.menu.items.find((x) => x.id === id)
+        if (!it) return
+        it.available = it.available > 0 ? 0 : 25
+        save()
+        render()
+      }
+    })
+    return
+  }
+
+  if (route === "shop") {
+    pageMeta("Compra", "Carrito, pago y seguimiento (mock alumno)")
+    if (!state.menu.published) {
+      el.innerHTML = `<div class="card border border-black/10 p-8 shadow-soft"><div class="text-xl font-black">Menú no publicado</div><div class="text-gray-500 mt-2">Publicá el menú para habilitar compra.</div></div>`
+      return
+    }
+
+    const cartKey = "devfalls_cart"
+    const cart = LS.get(cartKey, {})
+    const items = state.menu.items.filter((x) => x.available > 0)
+    const cartLines = Object.entries(cart).map(([id, qty]) => ({ id, qty, item: state.menu.items.find((m) => m.id === id) })).filter((x) => x.item)
+    const total = cartLines.reduce((a, x) => a + x.item.price * x.qty, 0)
+
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
           <div class="flex items-center justify-between">
-            <div class="text-sm font-semibold">Despiece</div>
-            <button id="f_addComp" class="h-9 px-3 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-plus-lg"></i><span>Agregar</span></button>
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Menú disponible</div>
+              <div class="text-lg font-black mt-1">${state.menu.date}</div>
+            </div>
+            <div class="pill text-sm text-gray-600 flex items-center gap-2"><i class="bi bi-clock"></i> ${state.menu.window.from}–${state.menu.window.to}</div>
           </div>
-          <div id="f_compList" class="mt-3 space-y-2"></div>
-        </div>
-      </div>
-    </div>
-  `;
-  const {isConfirmed}=await Swal.fire({
-    title:`${isEdit?"Editar":"Nuevo"} ${t}`,
-    html,
-    focusConfirm:false,
-    showCancelButton:true,
-    confirmButtonText:isEdit?"Guardar":"Crear",
-    cancelButtonText:"Cancelar",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#27272a",
-    cancelButtonColor:"#18181b",
-    didOpen:()=>{
-      const comps=[...(base.components||[])].map(c=>({...c}));
-      const renderComps=()=>{
-        $("#f_compList").innerHTML=comps.map((c,idx)=>`
-          <div class="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-2">
-            <input data-cname="${idx}" value="${c.name||""}" class="h-10 flex-1 px-3 rounded-xl border border-white/10 bg-black/20 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Item (ej: Milanesa)"/>
-            <input data-cqty="${idx}" type="number" min="0" value="${Number(c.qty||0)}" class="h-10 w-24 px-3 rounded-xl border border-white/10 bg-black/20 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Qty"/>
-            <input data-cu="${idx}" value="${c.u||""}" class="h-10 w-24 px-3 rounded-xl border border-white/10 bg-black/20 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="u"/>
-            <button data-crm="${idx}" class="h-10 w-10 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-x-lg"></i></button>
+
+          <div class="mt-6 grid sm:grid-cols-2 gap-3">
+            ${items.map((it) => `
+              <div class="p-5 rounded-2xl border border-black/10 hover:shadow-soft transition">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="font-black tracking-tight">${it.name}</div>
+                    <div class="text-sm text-gray-500 mt-1">${it.operational.map((o) => `${state.kitchen.stock[o.k]?.name || o.k}×${o.qty}`).join(" · ")}</div>
+                  </div>
+                  <div class="text-right">
+                    <div class="font-black">${money(it.price)}</div>
+                    <div class="text-xs text-gray-500 mt-1">Disp: ${it.available}</div>
+                  </div>
+                </div>
+                <div class="mt-4 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <button class="btn btn-ghost ring-soft" data-act="dec" data-id="${it.id}"><i class="bi bi-dash"></i></button>
+                    <div class="font-black w-8 text-center">${cart[it.id] || 0}</div>
+                    <button class="btn btn-ghost ring-soft" data-act="inc" data-id="${it.id}"><i class="bi bi-plus"></i></button>
+                  </div>
+                  <button class="btn btn-primary" data-act="add" data-id="${it.id}"><i class="bi bi-cart-plus"></i> Agregar</button>
+                </div>
+              </div>
+            `).join("")}
           </div>
-        `).join("")||`<div class="text-sm text-zinc-400">Sin componentes</div>`;
-        $$("[data-cname]").forEach(i=>i.oninput=()=>comps[i.dataset.cname].name=i.value.trim());
-        $$("[data-cqty]").forEach(i=>i.oninput=()=>comps[i.dataset.cqty].qty=Number(i.value||0));
-        $$("[data-cu]").forEach(i=>i.oninput=()=>comps[i.dataset.cu].u=i.value.trim());
-        $$("[data-crm]").forEach(b=>b.onclick=()=>{comps.splice(Number(b.dataset.crm),1);renderComps()});
-      };
-      renderComps();
-      $("#f_addComp").onclick=()=>{comps.push({name:"",qty:1,u:base.unit==="unidad"?"u":"porción"});renderComps()};
-      Swal.getConfirmButton().onclick=()=>{
-        const name=$("#f_name").value.trim();
-        const price=Number($("#f_price").value||0);
-        const cat=$("#f_cat").value.trim()||"General";
-        const unit=$("#f_unit").value;
-        const validComps=comps.map(c=>({name:(c.name||"").trim(),qty:Number(c.qty||0),u:(c.u||"").trim()})).filter(c=>c.name&&c.qty>0&&c.u);
-        if(!name||price<0){toast("Completá nombre y precio","warning");return}
-        if(validComps.length===0){toast("Agregá al menos 1 componente","warning");return}
-        Swal.close({isConfirmed:true,value:{...base,name,price,category:cat,unit,components:validComps,type}});
-      };
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Carrito</div>
+              <div class="text-lg font-black mt-1">${money(total)}</div>
+            </div>
+            ${total > 0 ? badge("Listo para pagar", "dark") : badge("Vacío", "light")}
+          </div>
+
+          <div class="mt-4 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Item</th><th>Cant.</th><th class="text-right">Subtotal</th></tr></thead>
+              <tbody>
+                ${cartLines.length ? cartLines.map((x) => `
+                  <tr>
+                    <td class="font-semibold">${x.item.name}</td>
+                    <td>${x.qty}</td>
+                    <td class="text-right">${money(x.item.price * x.qty)}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="3" class="text-gray-500">Agregá productos para crear una comanda.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-4 grid gap-2">
+            <button id="btnPayMP" class="btn btn-primary justify-center ${total ? "" : "opacity-50 pointer-events-none"}"><i class="bi bi-credit-card"></i> Pagar (Mercado Pago)</button>
+            <button id="btnPayCash" class="btn btn-ghost ring-soft justify-center ${total ? "" : "opacity-50 pointer-events-none"}"><i class="bi bi-cash-coin"></i> Pagar en caja</button>
+            <button id="btnClearCart" class="btn btn-ghost ring-soft justify-center ${total ? "" : "opacity-50 pointer-events-none"}"><i class="bi bi-trash"></i> Vaciar</button>
+          </div>
+
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Regla</div>
+            <div class="text-sm text-gray-500 mt-1">Pago no implica producción. Se requiere <span class="font-semibold text-gray-900">Aceptación</span>.</div>
+          </div>
+        </div>
+      </div>
+    `
+
+    const setCart = (c) => (LS.set(cartKey, c), render())
+    const mutate = (id, fn) => setCart({ ...cart, [id]: Math.max(0, fn(cart[id] || 0)) })
+    $$("[data-act]").forEach((b) => {
+      const id = b.dataset.id
+      const act = b.dataset.act
+      b.onclick = () => {
+        if (act === "inc") mutate(id, (q) => q + 1)
+        if (act === "dec") mutate(id, (q) => q - 1)
+        if (act === "add") mutate(id, (q) => q + 1)
+      }
+    })
+
+    const createOrder = (paidMethod) => {
+      const lines = Object.entries(LS.get(cartKey, {})).map(([itemId, qty]) => ({ itemId, qty })).filter((x) => x.qty > 0)
+      if (!lines.length) return null
+      const id = `O-${uid()}`
+      const total = lines.reduce((a, x) => a + (state.menu.items.find((m) => m.id === x.itemId)?.price || 0) * x.qty, 0)
+      const order = {
+        id,
+        createdAt: now(),
+        student: { name: "Alumno Demo", course: "5°B", dni: "00.000.000" },
+        items: lines,
+        total,
+        payment: { method: paidMethod, at: now() },
+        paid: true,
+        accepted: false,
+        status: Status.PAID,
+        notes: "",
+        events: [{ at: now(), type: "PAID", meta: { method: paidMethod } }],
+      }
+      state.orders.unshift(order)
+      save()
+      LS.set(cartKey, {})
+      return order
     }
-  });
-  return isConfirmed?Swal.getResult().value:null;
-};
 
-const editItem=async(id)=>{
-  const x=getItemById(id);
-  if(!x) return;
-  const v=await abmForm(x.type,x);
-  if(!v) return;
-  Object.assign(x,{name:v.name,price:v.price,category:v.category,unit:v.unit,components:v.components});
-  toast("Guardado");
-  render();
-};
-
-const addItem=async(type)=>{
-  const v=await abmForm(type);
-  if(!v) return;
-  const id=v.id;
-  if(store.abm.some(x=>x.id===id)) v.id=(type==="combo"?"C":"P")+Math.random().toString(36).slice(2,5).toUpperCase();
-  store.abm.unshift({...v,active:true});
-  toast("Creado");
-  render();
-};
-
-const renderMenu=()=>{
-  const items=menuItems().filter(x=>x.active);
-  $("#menuCount").textContent=String(items.length);
-  $("#menuGrid").innerHTML=items.map(x=>{
-    const tag=x.type==="combo"?statusPill("Combo","neutral"):statusPill("Producto","neutral");
-    return `<div class="rounded-2xl border border-white/10 bg-white/5 p-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="font-semibold">${x.name}</div>
-          <div class="mt-1 text-[11px] text-zinc-400">${x.category} · ${x.unit}</div>
-        </div>
-        <div class="text-right">
-          <div class="font-semibold">${money(x.price)}</div>
-          <div class="mt-2">${tag}</div>
-        </div>
-      </div>
-      <div class="mt-3 flex items-center justify-between text-[12px] text-zinc-300">
-        <span class="inline-flex items-center gap-2"><i class="bi bi-diagram-3 text-zinc-400"></i>${x.components.length} comp.</span>
-        <button data-menu-remove="${x.id}" class="h-9 px-3 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-dash-lg"></i><span>Quitar</span></button>
-      </div>
-    </div>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">Menú vacío</div>`;
-  $$("[data-menu-remove]").forEach(b=>b.onclick=()=>{toggleMenu(b.dataset.menuRemove);render();toast("Actualizado")});
-};
-
-const pickMenuItems=async()=>{
-  const opts=store.abm.map(x=>({id:x.id,label:`${x.name} · ${money(x.price)} · ${x.type==="combo"?"Combo":"Prod"} · ${x.unit}`,disabled:!x.active}));
-  const html=`
-    <div class="text-left">
-      <div class="text-[12px] text-zinc-300 mb-3">Seleccioná items para el menú del día</div>
-      <div class="max-h-[46vh] overflow-auto rounded-2xl border border-white/10 bg-white/5 p-2 space-y-1">
-        ${opts.map(o=>`
-          <label class="flex items-center gap-3 rounded-2xl border border-white/10 bg-black/20 px-3 py-2 ${o.disabled?"opacity-40":""}">
-            <input ${o.disabled?"disabled":""} type="checkbox" value="${o.id}" ${store.menu.includes(o.id)?"checked":""} class="accent-zinc-200">
-            <span class="text-sm">${o.label}</span>
-          </label>
-        `).join("")}
-      </div>
-    </div>
-  `;
-  const r=await Swal.fire({title:"Menú del día",html,showCancelButton:true,confirmButtonText:"Guardar",cancelButtonText:"Cancelar",background:"#0a0a0a",color:"#e4e4e7",confirmButtonColor:"#27272a",cancelButtonColor:"#18181b",preConfirm:()=>$$('input[type="checkbox"]:checked',Swal.getHtmlContainer()).map(i=>i.value)});
-  if(!r.isConfirmed) return;
-  store.menu=r.value;
-  toast("Menú guardado");
-  render();
-};
-
-const renderStudent=()=>{
-  const q=($("#studentSearch").value||"").trim().toLowerCase();
-  const items=menuItems().filter(x=>x.active).filter(x=>!q||`${x.name} ${x.category}`.toLowerCase().includes(q));
-  $("#studentGrid").innerHTML=items.map(x=>{
-    const inCart=store.cart.find(c=>c.id===x.id)?.qty||0;
-    return `<div class="rounded-2xl border border-white/10 bg-white/5 p-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="font-semibold">${x.name}</div>
-          <div class="mt-1 text-[11px] text-zinc-400">${x.category} · ${x.unit}</div>
-        </div>
-        <div class="text-right">
-          <div class="font-semibold">${money(x.price)}</div>
-          <div class="mt-2">${x.type==="combo"?statusPill("Combo","neutral"):statusPill("Producto","neutral")}</div>
-        </div>
-      </div>
-      <div class="mt-4 flex items-center justify-between">
-        <div class="inline-flex items-center gap-2 text-[12px] text-zinc-300">
-          <i class="bi bi-diagram-3 text-zinc-400"></i><span>${x.components.length} comp.</span>
-        </div>
-        <div class="inline-flex items-center gap-2">
-          <button data-dec="${x.id}" class="h-10 w-10 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-dash-lg"></i></button>
-          <span class="min-w-[2ch] text-center text-sm font-semibold">${inCart}</span>
-          <button data-inc="${x.id}" class="h-10 w-10 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-plus-lg"></i></button>
-        </div>
-      </div>
-    </div>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">Sin items</div>`;
-  $$("[data-inc]").forEach(b=>b.onclick=()=>{cartAdd(b.dataset.inc);renderStudentCartBadge();renderStudent()});
-  $$("[data-dec]").forEach(b=>b.onclick=()=>{cartDec(b.dataset.dec);renderStudentCartBadge();renderStudent()});
-  renderStudentCartBadge();
-};
-
-const cartAdd=id=>{
-  const item=getItemById(id);
-  if(!item||!item.active||!store.menu.includes(id)) return;
-  const it=store.cart.find(x=>x.id===id);
-  if(it) it.qty++;
-  else store.cart.push({id,qty:1});
-};
-
-const cartDec=id=>{
-  const it=store.cart.find(x=>x.id===id);
-  if(!it) return;
-  it.qty--;
-  if(it.qty<=0) store.cart=store.cart.filter(x=>x.id!==id);
-};
-
-const renderStudentCartBadge=()=>{
-  const n=store.cart.reduce((s,x)=>s+x.qty,0);
-  $("#cartBadge").textContent=String(n);
-};
-
-const openCart=async()=>{
-  if(store.cart.length===0) return toast("Carrito vacío","info");
-  const rows=store.cart.map(ci=>{
-    const x=getItemById(ci.id);
-    const line=(x?.price||0)*ci.qty;
-    return `<div class="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-3 py-2">
-      <div class="min-w-0">
-        <div class="text-sm font-medium truncate">${x?.name||ci.id}</div>
-        <div class="text-[11px] text-zinc-400">${ci.qty} · ${x?.unit||""}</div>
-      </div>
-      <div class="text-right">
-        <div class="text-sm font-semibold">${money(line)}</div>
-        <div class="mt-1 inline-flex items-center gap-1">
-          <button data-cdec="${ci.id}" class="h-8 w-8 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-dash"></i></button>
-          <button data-cinc="${ci.id}" class="h-8 w-8 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 inline-flex items-center justify-center"><i class="bi bi-plus"></i></button>
-          <button data-crm="${ci.id}" class="h-8 w-8 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-200"><i class="bi bi-x"></i></button>
-        </div>
-      </div>
-    </div>`;
-  }).join("");
-  const total=store.cart.reduce((s,ci)=>s+(getItemById(ci.id)?.price||0)*ci.qty,0);
-  const html=`
-    <div class="text-left">
-      <div class="space-y-2 max-h-[42vh] overflow-auto">${rows}</div>
-      <div class="mt-3 flex items-center justify-between rounded-2xl border border-white/10 bg-black/20 px-3 py-2">
-        <span class="text-sm text-zinc-300">Total</span>
-        <span class="text-lg font-semibold">${money(total)}</span>
-      </div>
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <button id="pay_cash" class="h-11 rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-cash-coin"></i><span>Pagar en caja</span></button>
-        <button id="pay_mp" class="h-11 rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-credit-card"></i><span>Mercado Pago</span></button>
-      </div>
-    </div>
-  `;
-  await Swal.fire({
-    title:"Carrito",
-    html,
-    showCancelButton:true,
-    confirmButtonText:"Cerrar",
-    cancelButtonText:"Vaciar",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#27272a",
-    cancelButtonColor:"#18181b",
-    didOpen:()=>{
-      $$("[data-cinc]",Swal.getHtmlContainer()).forEach(b=>b.onclick=()=>{cartAdd(b.dataset.cinc);Swal.close();openCart()});
-      $$("[data-cdec]",Swal.getHtmlContainer()).forEach(b=>b.onclick=()=>{cartDec(b.dataset.cdec);Swal.close();openCart()});
-      $$("[data-crm]",Swal.getHtmlContainer()).forEach(b=>b.onclick=()=>{store.cart=store.cart.filter(x=>x.id!==b.dataset.crm);Swal.close();openCart()});
-      $("#pay_cash",Swal.getHtmlContainer()).onclick=()=>checkout("cash");
-      $("#pay_mp",Swal.getHtmlContainer()).onclick=()=>checkout("mp");
+    $("#btnPayMP").onclick = async () => {
+      const o = createOrder("MP")
+      if (!o) return
+      await Swal.fire({ icon: "success", title: "Pago aprobado", text: `Comanda ${o.id} creada. Pendiente de aceptación.` })
+      route = "orders"
+      render()
     }
-  }).then(async r=>{
-    if(r.dismiss===Swal.DismissReason.cancel){
-      const ok=(await confirmSwal("Vaciar carrito","Se eliminarán los items")).isConfirmed;
-      if(ok){store.cart=[];toast("Carrito vacío");render()}
+    $("#btnPayCash").onclick = async () => {
+      const o = createOrder("Caja")
+      if (!o) return
+      await Swal.fire({ icon: "success", title: "Pago en caja", text: `Comanda ${o.id} creada. Pendiente de aceptación.` })
+      route = "orders"
+      render()
     }
-  });
-};
+    $("#btnClearCart").onclick = async () => setCart({})
+    return
+  }
 
-const checkout=async(pay)=>{
-  const total=store.cart.reduce((s,ci)=>s+(getItemById(ci.id)?.price||0)*ci.qty,0);
-  const txt=pay==="mp"?"Se simula pago Mercado Pago":"Pagás en efectivo al retirar";
-  const ok=(await Swal.fire({
-    title:"Confirmar pedido",
-    html:`<div class="text-left space-y-2">
-      <div class="text-sm text-zinc-300">${txt}</div>
-      <div class="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 px-3 py-2">
-        <span class="text-sm text-zinc-300">Total</span>
-        <span class="text-lg font-semibold">${money(total)}</span>
-      </div>
-    </div>`,
-    icon:"question",
-    showCancelButton:true,
-    confirmButtonText:"Crear ticket",
-    cancelButtonText:"Cancelar",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#27272a",
-    cancelButtonColor:"#18181b"
-  })).isConfirmed;
-  if(!ok) return;
-  const paid=pay==="mp";
-  const o=mkOrder(store.cart.map(x=>({...x})),{pay,paid,accepted:null});
-  store.orders.unshift(o);
-  store.cart=[];
-  toast("Ticket generado");
-  await Swal.fire({
-    title:"Tu ticket",
-    html:`<div class="text-center">
-      <div class="text-[12px] text-zinc-400">Mostralo en buffet</div>
-      <div class="mt-3 text-3xl font-extrabold tracking-wider">${o.ticket}</div>
-      <div class="mt-2">${statusPill(paid?"Pagado":"Pagar en caja",paid?"ok":"warn")} ${statusPill("Pendiente aceptación","neutral")}</div>
-      <div class="mt-4 text-[12px] text-zinc-400">Hora · ${o.at}</div>
-    </div>`,
-    confirmButtonText:"Listo",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#27272a"
-  });
-  render();
-};
-
-const renderOrders=()=>{
-  const f=$("#ordersFilter").value;
-  const list=store.orders.filter(o=>{
-    if(f==="all") return true;
-    if(f==="created") return o.accepted===null;
-    if(f==="accepted") return o.accepted===true;
-    if(f==="rejected") return o.accepted===false;
-    if(f==="paid") return o.paid===true;
-    if(f==="ready") return isOrderAssemblable(o);
-    if(f==="done") return o.done===true;
-    return true;
-  });
-  $("#ordersList").innerHTML=list.map(o=>{
-    const mode=o.accepted===true?"ok":o.accepted===false?"bad":"neutral";
-    const pay=o.paid?statusPill(o.pay==="mp"?"MP pagado":"Efectivo pagado","ok"):statusPill(o.pay==="mp"?"MP pendiente":"Efectivo pendiente","warn");
-    const a=o.accepted===true?statusPill("Aceptado","ok"):o.accepted===false?statusPill("Rechazado","bad"):statusPill("Pendiente","neutral");
-    const ready=isOrderAssemblable(o)?statusPill("Armable","ok"):statusPill("—","neutral");
-    const done=o.done?statusPill("Finalizado","ok"):"";
-    return `<button data-order="${o.id}" class="w-full text-left rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 p-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="font-semibold tracking-wider">${o.ticket}</div>
-        <div class="flex items-center gap-1">${a}${pay}${ready}${done}</div>
-      </div>
-      <div class="mt-2 flex items-center justify-between text-[12px] text-zinc-400">
-        <span>${o.items.reduce((s,i)=>s+i.qty,0)} ítems · ${o.at}</span>
-        <span class="font-semibold text-zinc-200">${money(orderTotal(o))}</span>
-      </div>
-    </button>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">Sin pedidos</div>`;
-  $$("[data-order]").forEach(b=>b.onclick=()=>showOrderDetail(b.dataset.order));
-  $("#orderDetail").innerHTML=`<div class="text-sm text-zinc-400">Seleccioná un pedido</div>`;
-};
-
-const showOrderDetail=id=>{
-  const o=store.orders.find(x=>x.id===id);
-  if(!o) return;
-  const items=o.items.map(it=>{
-    const x=getItemById(it.id);
-    return `<div class="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2">
-      <div class="min-w-0">
-        <div class="text-sm font-medium truncate">${x?.name||it.id}</div>
-        <div class="text-[11px] text-zinc-400">${it.qty} · ${x?.unit||""}</div>
-      </div>
-      <div class="text-sm font-semibold">${money((x?.price||0)*it.qty)}</div>
-    </div>`;
-  }).join("");
-  const a=o.accepted===true?statusPill("Aceptado","ok"):o.accepted===false?statusPill("Rechazado","bad"):statusPill("Pendiente","neutral");
-  const p=o.paid?statusPill(o.pay==="mp"?"MP pagado":"Efectivo pagado","ok"):statusPill(o.pay==="mp"?"MP pendiente":"Efectivo pendiente","warn");
-  const ready=isOrderAssemblable(o)?statusPill("Armable","ok"):statusPill("No armable","neutral");
-  const done=o.done?statusPill("Finalizado","ok"):"";
-  const rej=o.rejected?`<div class="mt-3 rounded-2xl border border-rose-500/20 bg-rose-500/10 p-3 text-rose-200">
-    <div class="text-sm font-semibold">Cancelado</div>
-    <div class="mt-1 text-[12px]">${o.rejected.reason}${o.rejected.note?` · ${o.rejected.note}`:""}</div>
-  </div>`:"";
-  const btns=`
-    <div class="mt-3 grid grid-cols-2 gap-2">
-      <button data-accept="${o.id}" class="h-10 rounded-xl border border-emerald-500/20 bg-emerald-500/10 hover:bg-emerald-500/20 text-sm inline-flex items-center justify-center gap-2 text-emerald-200"><i class="bi bi-check2"></i><span>Aceptar</span></button>
-      <button data-reject="${o.id}" class="h-10 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 text-sm inline-flex items-center justify-center gap-2 text-rose-200"><i class="bi bi-x-lg"></i><span>Rechazar</span></button>
-    </div>
-    <div class="mt-2 grid grid-cols-2 gap-2">
-      <button data-markpaid="${o.id}" class="h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-receipt"></i><span>Marcar pagado</span></button>
-      <button data-toggle-done="${o.id}" class="h-10 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm inline-flex items-center justify-center gap-2"><i class="bi bi-check2-circle"></i><span>${o.done?"Reabrir":"Finalizar"}</span></button>
-    </div>
-  `;
-  $("#orderDetail").innerHTML=`
-    <div class="rounded-2xl border border-white/10 bg-white/5 p-3">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="text-base font-semibold tracking-wider">${o.ticket}</div>
-          <div class="mt-1 text-[12px] text-zinc-400">${o.at} · ${o.pay==="mp"?"Mercado Pago":"Efectivo"}</div>
-        </div>
-        <div class="text-right">
-          <div class="text-lg font-semibold">${money(orderTotal(o))}</div>
-          <div class="mt-2 flex justify-end gap-1">${a}${p}${ready}${done}</div>
-        </div>
-      </div>
-      <div class="mt-3 space-y-2">${items}</div>
-      ${rej}
-      ${btns}
-      <div class="mt-3 rounded-2xl border border-white/10 bg-black/20 p-3">
-        <div class="text-[11px] text-zinc-400">Historial</div>
-        <div class="mt-2 space-y-1 text-[12px] text-zinc-300">${o.history.slice().reverse().map(h=>`<div class="flex items-center justify-between"><span>${h.s}</span><span class="text-zinc-500">${h.t}</span></div>`).join("")}</div>
-      </div>
-    </div>
-  `;
-  $("[data-accept]")?.addEventListener("click",()=>acceptOrder(o.id));
-  $("[data-reject]")?.addEventListener("click",()=>rejectOrder(o.id));
-  $("[data-markpaid]")?.addEventListener("click",()=>markPaid(o.id));
-  $("[data-toggle-done]")?.addEventListener("click",()=>toggleDone(o.id));
-};
-
-const acceptOrder=async(id)=>{
-  const o=store.orders.find(x=>x.id===id);
-  if(!o||o.accepted===true||o.accepted===false) return;
-  const ok=(await confirmSwal("Aceptar pedido","Pasa a estado aceptado")).isConfirmed;
-  if(!ok) return;
-  o.accepted=true;
-  o.history.push({t:now(),s:"Aceptado"});
-  toast("Aceptado");
-  render();
-};
-
-const rejectOrder=async(id)=>{
-  const o=store.orders.find(x=>x.id===id);
-  if(!o||o.accepted===false) return;
-  const {isConfirmed,value}=await Swal.fire({
-    title:"Rechazar pedido",
-    html:`<div class="text-left space-y-2">
-      <div class="text-[12px] text-zinc-300">Motivo</div>
-      <textarea id="rej_reason" class="w-full min-h-[90px] p-3 rounded-2xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Ej: Sin stock de papas..."></textarea>
-      <label class="flex items-center gap-2 text-sm text-zinc-300 mt-2">
-        <input id="rej_refund" type="checkbox" class="accent-zinc-200" ${o.paid&&o.pay==="mp"?"checked":""} ${o.pay==="mp"?"":"disabled"}>
-        <span>Devolver dinero (MP)</span>
-      </label>
-      <div class="text-[12px] text-zinc-300">Nota al alumno (opcional)</div>
-      <input id="rej_note" class="w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Ej: Rehacé sin el item fuera de stock">
-    </div>`,
-    showCancelButton:true,
-    confirmButtonText:"Rechazar",
-    cancelButtonText:"Cancelar",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#7f1d1d",
-    cancelButtonColor:"#18181b",
-    preConfirm:()=>{
-      const reason=$("#rej_reason",Swal.getHtmlContainer()).value.trim();
-      const refund=$("#rej_refund",Swal.getHtmlContainer()).checked;
-      const note=$("#rej_note",Swal.getHtmlContainer()).value.trim();
-      if(!reason) return Swal.showValidationMessage("Ingresá un motivo");
-      return {reason,refund,note};
+  if (route === "orders") {
+    pageMeta("Órdenes", "Bandeja operativa: aceptar / rechazar / cancelar con motivo")
+    if (!lock(["admin", "caja"])) {
+      el.innerHTML = deny("Esta sección es para Caja/Buffet o Admin.")
+      return
     }
-  });
-  if(!isConfirmed) return;
-  o.accepted=false;
-  o.rejected={at:now(),...value};
-  o.history.push({t:now(),s:"Rechazado"});
-  toast("Rechazado","warning");
-  render();
-};
 
-const markPaid=async(id)=>{
-  const o=store.orders.find(x=>x.id===id);
-  if(!o||o.paid) return;
-  const ok=(await confirmSwal("Marcar pagado","Se simula cobro en caja")).isConfirmed;
-  if(!ok) return;
-  o.paid=true;
-  o.pay="cash";
-  o.history.push({t:now(),s:"Pagado"});
-  toast("Pagado");
-  render();
-};
+    const rows = state.orders
+    const statusPill = (s) => {
+      const dark = [Status.REJECTED, Status.CANCELLED, Status.DELIVERED].includes(s)
+      const light = [Status.PENDING_PAYMENT, Status.PAID, Status.ACCEPTED, Status.PREPARING, Status.READY_TO_ASSEMBLE, Status.ASSEMBLING, Status.READY].includes(s)
+      return badge(s, dark ? "dark" : light ? "light" : "light")
+    }
 
-const toggleDone=async(id)=>{
-  const o=store.orders.find(x=>x.id===id);
-  if(!o||o.accepted!==true||!o.paid||o.rejected) return toast("Requiere aceptado + pagado","info");
-  if(!isOrderAssemblable(o) && !o.done) return toast("Aún no armable","info");
-  const ok=(await confirmSwal(o.done?"Reabrir":"Finalizar",o.done?"Vuelve a armado":"Queda cerrado")).isConfirmed;
-  if(!ok) return;
-  o.done=!o.done;
-  o.history.push({t:now(),s:o.done?"Finalizado":"Reabierto"});
-  toast(o.done?"Finalizado":"Reabierto");
-  render();
-};
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Bandeja</div>
+              <div class="text-lg font-black mt-1">${rows.length} comandas</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btnAcceptAll" class="btn btn-primary"><i class="bi bi-check2-circle"></i> Aceptar pagadas</button>
+              <button id="btnCompute" class="btn btn-ghost ring-soft"><i class="bi bi-arrow-repeat"></i> Recalcular</button>
+            </div>
+          </div>
 
-const renderCash=()=>{
-  const pending=store.orders.filter(o=>o.accepted===true && o.pay==="cash" && !o.paid && !o.rejected);
-  $("#cashPendingCount").textContent=`${pending.length} pedidos`;
-  $("#cashList").innerHTML=pending.map(o=>`
-    <div class="rounded-2xl border border-white/10 bg-white/5 p-3 flex items-center justify-between gap-2">
-      <div>
-        <div class="font-semibold tracking-wider">${o.ticket}</div>
-        <div class="mt-1 text-[12px] text-zinc-400">${o.items.reduce((s,i)=>s+i.qty,0)} ítems · ${money(orderTotal(o))}</div>
+          <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Comanda</th><th>Alumno</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+              <tbody>
+                ${rows.length ? rows.map((o) => `
+                  <tr>
+                    <td class="font-black">${o.id}<div class="text-xs text-gray-500 mt-1">${new Date(o.createdAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</div></td>
+                    <td class="font-semibold">${o.student.name}<div class="text-xs text-gray-500 mt-1">${o.student.course}</div></td>
+                    <td class="font-black">${money(o.total)}<div class="text-xs text-gray-500 mt-1">${o.payment.method}</div></td>
+                    <td>${statusPill(o.status)}</td>
+                    <td class="text-right">
+                      <div class="flex justify-end gap-2">
+                        <button class="btn btn-ghost ring-soft" data-act="view" data-id="${o.id}"><i class="bi bi-eye"></i></button>
+                        <button class="btn btn-primary ${o.paid && !o.accepted && ![Status.REJECTED,Status.CANCELLED].includes(o.status) ? "" : "opacity-50 pointer-events-none"}" data-act="accept" data-id="${o.id}">
+                          <i class="bi bi-check2"></i> Aceptar
+                        </button>
+                        <button class="btn btn-ghost ring-soft ${![Status.REJECTED,Status.CANCELLED,Status.DELIVERED].includes(o.status) ? "" : "opacity-50 pointer-events-none"}" data-act="reject" data-id="${o.id}">
+                          <i class="bi bi-x-circle"></i>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                `).join("") : `<tr><td colspan="5" class="text-gray-500">No hay comandas. Crealas desde Compra.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Regla operativa</div>
+          <div class="mt-2 text-lg font-black">Pagada + Aceptada</div>
+          <div class="mt-1 text-sm text-gray-500">Solo entonces la cocina recibe “alimento operativo”.</div>
+          <div class="mt-6 grid gap-3">
+            <div class="kpi">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Pendientes de aceptar</div>
+              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => o.paid && !o.accepted && ![Status.REJECTED,Status.CANCELLED].includes(o.status)).length}</div>
+            </div>
+            <div class="kpi">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">En preparación / armables</div>
+              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => [Status.PREPARING, Status.READY_TO_ASSEMBLE].includes(o.status)).length}</div>
+            </div>
+          </div>
+        </div>
       </div>
-      <button data-cashpay="${o.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-receipt-cutoff"></i><span>Cobrar</span></button>
+    `
+
+    $("#btnCompute").onclick = () => (computeArmable(), save(), render())
+    $("#btnAcceptAll").onclick = async () => {
+      const pending = state.orders.filter((o) => o.paid && !o.accepted && ![Status.REJECTED, Status.CANCELLED].includes(o.status))
+      if (!pending.length) return Swal.fire({ icon: "info", title: "Nada para aceptar", text: "No hay comandas pagadas pendientes." })
+      const { isConfirmed } = await Swal.fire({ icon: "question", title: "Aceptar", text: `Aceptar ${pending.length} comandas pagadas?`, showCancelButton: true, confirmButtonText: "Aceptar" })
+      if (!isConfirmed) return
+      pending.forEach((o) => {
+        o.accepted = true
+        o.status = Status.ACCEPTED
+        o.events.push({ at: now(), type: "ACCEPTED" })
+      })
+      computeArmable()
+      save()
+      render()
+    }
+
+    const viewOrder = (o) => {
+      const lines = o.items.map((x) => {
+        const m = state.menu.items.find((i) => i.id === x.itemId)
+        return `<div class="flex items-center justify-between gap-3"><div class="font-semibold">${m?.name || x.itemId}</div><div class="text-sm text-gray-500">×${x.qty}</div></div>`
+      }).join("")
+      return Swal.fire({
+        title: `Comanda ${o.id}`,
+        html: `<div class="grid gap-3 text-left">
+          <div class="p-4 rounded-2xl border border-black/10">
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Alumno</div>
+            <div class="font-black mt-1">${o.student.name} · ${o.student.course}</div>
+          </div>
+          <div class="p-4 rounded-2xl border border-black/10">
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Items</div>
+            <div class="mt-2 grid gap-2">${lines}</div>
+          </div>
+          <div class="flex items-center justify-between p-4 rounded-2xl bg-black text-white">
+            <div class="text-white/70 text-sm">Total</div>
+            <div class="text-xl font-black">${money(o.total)}</div>
+          </div>
+        </div>`,
+        confirmButtonText: "Cerrar",
+      })
+    }
+
+    const askReason = async (title) => {
+      const { value } = await Swal.fire({
+        title,
+        input: "select",
+        inputOptions: {
+          "Sin stock": "Sin stock",
+          "Ventana cerrada": "Ventana cerrada",
+          "Error de comanda": "Error de comanda",
+          "Otro": "Otro",
+        },
+        inputPlaceholder: "Elegí un motivo",
+        showCancelButton: true,
+        confirmButtonText: "Confirmar",
+      })
+      if (!value) return null
+      if (value !== "Otro") return value
+      const r = await Swal.fire({ title: "Motivo", input: "text", inputPlaceholder: "Escribí el motivo", showCancelButton: true, confirmButtonText: "Guardar" })
+      return r.value?.trim() || null
+    }
+
+    $$("[data-act]").forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.id
+        const act = b.dataset.act
+        const o = state.orders.find((x) => x.id === id)
+        if (!o) return
+        if (act === "view") return viewOrder(o)
+        if (act === "accept") {
+          o.accepted = true
+          o.status = Status.ACCEPTED
+          o.events.push({ at: now(), type: "ACCEPTED" })
+          computeArmable()
+          save()
+          return render()
+        }
+        if (act === "reject") {
+          const reason = await askReason("Rechazar comanda")
+          if (!reason) return
+          o.status = Status.REJECTED
+          o.events.push({ at: now(), type: "REJECTED", meta: { reason } })
+          save()
+          return render()
+        }
+      }
+    })
+    return
+  }
+
+  if (route === "kitchen") {
+    pageMeta("Cocina", "Tabla dinámica por alimento operativo (total / parcial)")
+    if (!lock(["admin", "cocina"])) {
+      el.innerHTML = deny("Esta sección es para Cocina o Admin.")
+      return
+    }
+
+    computeKitchenRequired()
+    const rows = Object.entries(state.kitchen.stock).map(([k, v]) => ({ k, ...v }))
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Alimento operativo</div>
+              <div class="text-lg font-black mt-1">Requerido vs producido</div>
+            </div>
+            <button id="btnRecalcKitchen" class="btn btn-ghost ring-soft"><i class="bi bi-arrow-repeat"></i> Recalcular</button>
+          </div>
+
+          <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Alimento</th><th>Requerido</th><th>Hecho</th><th>Progreso</th><th></th></tr></thead>
+              <tbody>
+                ${rows.map((r) => {
+                  const pct = r.required ? Math.min(100, Math.round((r.done / r.required) * 100)) : 0
+                  return `
+                    <tr>
+                      <td class="font-black">${r.name}</td>
+                      <td>${r.required}</td>
+                      <td class="font-semibold">${r.done}</td>
+                      <td>
+                        <div class="w-full h-2 rounded-full bg-black/10 overflow-hidden">
+                          <div class="h-2 bg-black" style="width:${pct}%"></div>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1">${pct}%</div>
+                      </td>
+                      <td class="text-right">
+                        <div class="flex justify-end gap-2">
+                          <button class="btn btn-ghost ring-soft" data-act="donePartial" data-k="${r.k}"><i class="bi bi-plus"></i></button>
+                          <button class="btn btn-primary" data-act="doneAll" data-k="${r.k}"><i class="bi bi-check2"></i> Completar</button>
+                          <button class="btn btn-ghost ring-soft" data-act="rejectReduce" data-k="${r.k}"><i class="bi bi-exclamation-triangle"></i></button>
+                        </div>
+                      </td>
+                    </tr>
+                  `
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Regla</div>
+            <div class="text-sm text-gray-500 mt-1">Las comandas se vuelven <span class="font-semibold text-gray-900">armables</span> cuando los alimentos necesarios están listos.</div>
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Impacto</div>
+          <div class="mt-2 text-lg font-black">Armables</div>
+          <div class="text-sm text-gray-500 mt-1">Recalcula disponibilidad para armado.</div>
+          <div class="mt-6 grid gap-3">
+            <div class="kpi">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">En preparación</div>
+              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => o.status === Status.PREPARING).length}</div>
+            </div>
+            <div class="kpi">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Armables</div>
+              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => o.status === Status.READY_TO_ASSEMBLE).length}</div>
+            </div>
+          </div>
+          <button id="btnGoAssembly" class="btn btn-primary w-full justify-center mt-6"><i class="bi bi-box-seam"></i> Ir a Armado</button>
+        </div>
+      </div>
+    `
+
+    $("#btnRecalcKitchen").onclick = () => (computeArmable(), save(), render())
+    $("#btnGoAssembly").onclick = () => (route = "assembly", render())
+
+    const askQty = async (title) => {
+      const r = await Swal.fire({ title, input: "number", inputAttributes: { min: "1" }, inputValue: 1, showCancelButton: true, confirmButtonText: "Aplicar" })
+      const v = Number(r.value)
+      return Number.isFinite(v) && v > 0 ? v : null
+    }
+    const askReason = async (title) => {
+      const r = await Swal.fire({ title, input: "text", inputPlaceholder: "Motivo", showCancelButton: true, confirmButtonText: "Guardar" })
+      return r.value?.trim() || null
+    }
+
+    $$("[data-act]").forEach((b) => {
+      b.onclick = async () => {
+        const k = b.dataset.k
+        const act = b.dataset.act
+        const s = state.kitchen.stock[k]
+        if (!s) return
+        if (act === "donePartial") {
+          const q = await askQty(`Sumar hecho: ${s.name}`)
+          if (!q) return
+          s.done += q
+        }
+        if (act === "doneAll") {
+          s.done = Math.max(s.done, s.required)
+        }
+        if (act === "rejectReduce") {
+          const reason = await askReason(`Incidencia: ${s.name}`)
+          if (!reason) return
+          s.done = Math.max(0, s.done - 1)
+          state.orders.filter((o) => [Status.PREPARING, Status.READY_TO_ASSEMBLE].includes(o.status)).slice(0, 1).forEach((o) => {
+            o.status = Status.INCIDENT
+            o.events.push({ at: now(), type: "KITCHEN_INCIDENT", meta: { food: k, reason } })
+          })
+        }
+        computeArmable()
+        save()
+        render()
+      }
+    })
+    return
+  }
+
+  if (route === "assembly") {
+    pageMeta("Armado", "Tomar comanda armable, armar y marcar lista")
+    if (!lock(["admin", "armado"])) {
+      el.innerHTML = deny("Esta sección es para Armado o Admin.")
+      return
+    }
+
+    computeArmable()
+    const armables = state.orders.filter((o) => o.status === Status.READY_TO_ASSEMBLE)
+    const taken = state.orders.filter((o) => o.status === Status.ASSEMBLING)
+
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Armables</div>
+              <div class="text-lg font-black mt-1">${armables.length} listas para tomar</div>
+            </div>
+            <button id="btnRecalcAssembly" class="btn btn-ghost ring-soft"><i class="bi bi-arrow-repeat"></i> Recalcular</button>
+          </div>
+
+          <div class="mt-6 grid md:grid-cols-2 gap-3">
+            ${armables.length ? armables.map((o) => `
+              <div class="p-5 rounded-2xl border border-black/10 hover:shadow-soft transition">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="font-black">${o.id}</div>
+                    <div class="text-sm text-gray-500 mt-1">${o.student.name} · ${o.student.course}</div>
+                  </div>
+                  ${badge(o.status, "light")}
+                </div>
+                <div class="mt-4 text-sm text-gray-600">${o.items.map((x) => {
+                  const m = state.menu.items.find((i) => i.id === x.itemId)
+                  return `${m?.name || x.itemId}×${x.qty}`
+                }).join(" · ")}</div>
+                <div class="mt-4 flex gap-2">
+                  <button class="btn btn-primary w-full justify-center" data-act="take" data-id="${o.id}"><i class="bi bi-hand-index-thumb"></i> Tomar</button>
+                  <button class="btn btn-ghost ring-soft" data-act="issue" data-id="${o.id}"><i class="bi bi-exclamation-circle"></i></button>
+                </div>
+              </div>
+            `).join("") : `<div class="text-gray-500">No hay comandas armables. Producí en Cocina y recalculá.</div>`}
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">En armado</div>
+          <div class="text-lg font-black mt-1">${taken.length}</div>
+          <div class="mt-4 grid gap-3">
+            ${taken.length ? taken.map((o) => `
+              <div class="p-4 rounded-2xl border border-black/10">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="font-black">${o.id}</div>
+                    <div class="text-xs text-gray-500 mt-1">${o.student.course}</div>
+                  </div>
+                  ${badge("Tomada", "dark")}
+                </div>
+                <div class="mt-3 flex gap-2">
+                  <button class="btn btn-primary w-full justify-center" data-act="ready" data-id="${o.id}"><i class="bi bi-check2"></i> Lista</button>
+                  <button class="btn btn-ghost ring-soft" data-act="drop" data-id="${o.id}"><i class="bi bi-arrow-return-left"></i></button>
+                </div>
+              </div>
+            `).join("") : `<div class="text-gray-500">Tomá una comanda para empezar.</div>`}
+          </div>
+          <button id="btnGoDelivery" class="btn btn-primary w-full justify-center mt-6"><i class="bi bi-person-check"></i> Ir a Entrega</button>
+        </div>
+      </div>
+    `
+
+    $("#btnRecalcAssembly").onclick = () => (computeArmable(), save(), render())
+    $("#btnGoDelivery").onclick = () => (route = "delivery", render())
+
+    const askReason = async (title) => {
+      const r = await Swal.fire({ title, input: "text", inputPlaceholder: "Motivo", showCancelButton: true, confirmButtonText: "Guardar" })
+      return r.value?.trim() || null
+    }
+
+    $$("[data-act]").forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.id
+        const act = b.dataset.act
+        const o = state.orders.find((x) => x.id === id)
+        if (!o) return
+        if (act === "take") {
+          if (state.assembly.locks[id]) return Swal.fire({ icon: "info", title: "Tomada", text: "Ya está tomada por otro armador (mock)." })
+          state.assembly.locks[id] = { by: session()?.user || "armado", at: now() }
+          o.status = Status.ASSEMBLING
+          o.events.push({ at: now(), type: "TAKEN_FOR_ASSEMBLY" })
+        }
+        if (act === "ready") {
+          o.status = Status.READY
+          o.events.push({ at: now(), type: "READY" })
+          delete state.assembly.locks[id]
+        }
+        if (act === "drop") {
+          o.status = Status.READY_TO_ASSEMBLE
+          o.events.push({ at: now(), type: "DROPPED" })
+          delete state.assembly.locks[id]
+        }
+        if (act === "issue") {
+          const reason = await askReason("Incidencia de armado")
+          if (!reason) return
+          o.status = Status.INCIDENT
+          o.events.push({ at: now(), type: "ASSEMBLY_INCIDENT", meta: { reason } })
+        }
+        save()
+        render()
+      }
+    })
+    return
+  }
+
+  if (route === "delivery") {
+    pageMeta("Entrega", "Confirmar entrega / no entrega / devolución")
+    if (!lock(["admin", "caja", "armado"])) {
+      el.innerHTML = deny("Entrega disponible para Caja/Armado/Admin.")
+      return
+    }
+
+    const ready = state.orders.filter((o) => o.status === Status.READY)
+    const delivered = state.orders.filter((o) => o.status === Status.DELIVERED).slice(0, 6)
+
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Listas para entregar</div>
+              <div class="text-lg font-black mt-1">${ready.length}</div>
+            </div>
+            <button id="btnRecalcDelivery" class="btn btn-ghost ring-soft"><i class="bi bi-arrow-repeat"></i> Recalcular</button>
+          </div>
+
+          <div class="mt-6 grid md:grid-cols-2 gap-3">
+            ${ready.length ? ready.map((o) => `
+              <div class="p-5 rounded-2xl border border-black/10 hover:shadow-soft transition">
+                <div class="flex items-start justify-between">
+                  <div>
+                    <div class="font-black">${o.id}</div>
+                    <div class="text-sm text-gray-500 mt-1">${o.student.name} · ${o.student.course}</div>
+                  </div>
+                  ${badge("Lista", "dark")}
+                </div>
+                <div class="mt-4 flex gap-2">
+                  <button class="btn btn-primary w-full justify-center" data-act="deliver" data-id="${o.id}"><i class="bi bi-check2-circle"></i> Entregada</button>
+                  <button class="btn btn-ghost ring-soft" data-act="fail" data-id="${o.id}"><i class="bi bi-x-circle"></i></button>
+                  <button class="btn btn-ghost ring-soft" data-act="return" data-id="${o.id}"><i class="bi bi-arrow-90deg-left"></i></button>
+                </div>
+              </div>
+            `).join("") : `<div class="text-gray-500">No hay comandas listas. Pasá por Armado.</div>`}
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Últimas entregas</div>
+          <div class="mt-4 grid gap-3">
+            ${delivered.length ? delivered.map((o) => `
+              <div class="p-4 rounded-2xl border border-black/10">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="font-black">${o.id}</div>
+                    <div class="text-xs text-gray-500 mt-1">${new Date(o.events.at(-1)?.at || o.createdAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</div>
+                  </div>
+                  ${badge("Entregada", "dark")}
+                </div>
+              </div>
+            `).join("") : `<div class="text-gray-500">Todavía no hay entregas.</div>`}
+          </div>
+
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Motivos</div>
+            <div class="text-sm text-gray-500 mt-1">No entregada / devolución se registra con motivo.</div>
+          </div>
+
+          <button id="btnGoMetrics" class="btn btn-primary w-full justify-center mt-6"><i class="bi bi-graph-up"></i> Ir a Métricas</button>
+        </div>
+      </div>
+    `
+
+    $("#btnRecalcDelivery").onclick = () => (save(), render())
+    $("#btnGoMetrics").onclick = () => (route = "metrics", render())
+
+    const askReason = async (title) => {
+      const { value } = await Swal.fire({ title, input: "text", inputPlaceholder: "Motivo", showCancelButton: true, confirmButtonText: "Guardar" })
+      return value?.trim() || null
+    }
+
+    $$("[data-act]").forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.id
+        const act = b.dataset.act
+        const o = state.orders.find((x) => x.id === id)
+        if (!o) return
+        if (act === "deliver") {
+          o.status = Status.DELIVERED
+          o.events.push({ at: now(), type: "DELIVERED" })
+          state.delivery.history.unshift({ at: now(), orderId: id, type: "DELIVERED" })
+        }
+        if (act === "fail") {
+          const reason = await askReason("No entregada")
+          if (!reason) return
+          o.status = Status.INCIDENT
+          o.events.push({ at: now(), type: "NOT_DELIVERED", meta: { reason } })
+          state.delivery.history.unshift({ at: now(), orderId: id, type: "NOT_DELIVERED", reason })
+        }
+        if (act === "return") {
+          const reason = await askReason("Devolución")
+          if (!reason) return
+          o.status = Status.INCIDENT
+          o.events.push({ at: now(), type: "RETURNED", meta: { reason } })
+          state.delivery.history.unshift({ at: now(), orderId: id, type: "RETURNED", reason })
+        }
+        save()
+        render()
+      }
+    })
+    return
+  }
+
+  if (route === "metrics") {
+    pageMeta("Métricas", "KPIs + gráficos (hardcode)")
+    const k = state.metrics.kpis
+    const statuses = Object.values(Status)
+    const countByStatus = Object.fromEntries(statuses.map((s) => [s, 0]))
+    state.orders.forEach((o) => (countByStatus[o.status] = (countByStatus[o.status] || 0) + 1))
+
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-4 gap-4">
+        <div class="kpi">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Prep (prom.)</div>
+          <div class="text-3xl font-black mt-2">${k.avgPrepMin}<span class="text-base font-semibold text-gray-500 ml-1">min</span></div>
+        </div>
+        <div class="kpi">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Armado (prom.)</div>
+          <div class="text-3xl font-black mt-2">${k.avgAssembleMin}<span class="text-base font-semibold text-gray-500 ml-1">min</span></div>
+        </div>
+        <div class="kpi">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Incidencias</div>
+          <div class="text-3xl font-black mt-2">${k.incidentsRate}<span class="text-base font-semibold text-gray-500 ml-1">%</span></div>
+        </div>
+        <div class="kpi">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Throughput</div>
+          <div class="text-3xl font-black mt-2">${k.throughput}<span class="text-base font-semibold text-gray-500 ml-1">/h</span></div>
+        </div>
+      </div>
+
+      <div class="mt-4 grid lg:grid-cols-2 gap-4">
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Comandas por estado</div>
+              <div class="text-lg font-black mt-1">Estado de operación</div>
+            </div>
+            ${badge("Chart.js", "dark")}
+          </div>
+          <div class="mt-4"><canvas id="chartStatus" height="160"></canvas></div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Top productos</div>
+              <div class="text-lg font-black mt-1">Demanda</div>
+            </div>
+            ${badge("Hardcode", "light")}
+          </div>
+          <div class="mt-4"><canvas id="chartTop" height="160"></canvas></div>
+        </div>
+      </div>
+
+      <div class="mt-4 card border border-black/10 p-6 shadow-soft">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Historial</div>
+            <div class="text-lg font-black mt-1">Incidencias y entregas (últimas)</div>
+          </div>
+          <button id="btnExportMock" class="btn btn-ghost ring-soft"><i class="bi bi-download"></i> Export mock</button>
+        </div>
+
+        <div class="mt-4 overflow-hidden rounded-2xl border border-black/10">
+          <table class="table">
+            <thead><tr><th>Hora</th><th>Comanda</th><th>Evento</th><th>Detalle</th></tr></thead>
+            <tbody>
+              ${
+                [...state.delivery.history].slice(0, 10).map((h) => `
+                  <tr>
+                    <td>${new Date(h.at).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</td>
+                    <td class="font-black">${h.orderId}</td>
+                    <td>${badge(h.type, h.type === "DELIVERED" ? "dark" : "light")}</td>
+                    <td class="text-gray-600">${h.reason || "—"}</td>
+                  </tr>
+                `).join("") || `<tr><td colspan="4" class="text-gray-500">Sin eventos todavía.</td></tr>`
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+
+    const destroy = (k) => { try { charts[k]?.destroy?.() } catch {} charts[k] = null }
+    destroy("status")
+    destroy("top")
+
+    const statusLabels = Object.keys(countByStatus)
+    const statusVals = statusLabels.map((x) => countByStatus[x] || 0)
+    charts.status = new Chart($("#chartStatus"), {
+      type: "bar",
+      data: { labels: statusLabels, datasets: [{ label: "Comandas", data: statusVals, borderWidth: 1 }] },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+    })
+
+    charts.top = new Chart($("#chartTop"), {
+      type: "doughnut",
+      data: { labels: state.metrics.charts.topItems.labels, datasets: [{ data: state.metrics.charts.topItems.values, borderWidth: 1 }] },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } },
+    })
+
+    $("#btnExportMock").onclick = async () => Swal.fire({ icon: "success", title: "Export", text: "CSV/PDF export (mock)" })
+    return
+  }
+
+  pageMeta("Dashboard", "Elegí una sección del flujo")
+  el.innerHTML = `
+    <div class="card border border-black/10 p-10 shadow-soft">
+      <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Devfalls Foodies</div>
+      <div class="text-3xl font-black tracking-tight mt-2">Presentación del flujo operativo</div>
+      <div class="text-gray-500 mt-3 max-w-2xl">Usá el sidebar para navegar: Menú, Compra, Órdenes, Cocina, Armado, Entrega y Métricas. Podés poblar datos o simular el flujo completo.</div>
+      <div class="mt-8 flex flex-wrap gap-2">
+        <button class="btn btn-primary" id="btnGoMenu"><i class="bi bi-journal-text"></i> Ir a Menú</button>
+        <button class="btn btn-ghost ring-soft" id="btnGoShop"><i class="bi bi-bag-check"></i> Ir a Compra</button>
+      </div>
     </div>
-  `).join("")||`<div class="text-sm text-zinc-400 p-3">Sin pendientes</div>`;
-  $$("[data-cashpay]").forEach(b=>b.onclick=()=>markPaid(b.dataset.cashpay));
-};
+  `
+  $("#btnGoMenu").onclick = () => (route = "menu", render())
+  $("#btnGoShop").onclick = () => (route = "shop", render())
+}
 
-const cashFind=()=>{
-  const t=($("#cashTicket").value||"").trim().toUpperCase();
-  if(!t) return toast("Ingresá un ticket","info");
-  const o=store.orders.find(x=>x.ticket===t);
-  if(!o) return Swal.fire({icon:"error",title:"No encontrado",text:"Ticket inexistente",background:"#0a0a0a",color:"#e4e4e7",confirmButtonColor:"#27272a"});
-  showOrderDetail(o.id);
-  setActive("orders");
-};
+const showApp = () => {
+  $("#loginView").classList.add("hidden")
+  $("#appView").classList.remove("hidden")
+  $("#roleBadge").textContent = `${roleLabel(session()?.role || "")} · demo`
+  render()
+}
 
-const kitchenKey=c=>`${c.name}__${c.u}`;
-const computeKitchen=()=>{
-  const prodOrders=store.orders.filter(o=>o.accepted===true && o.paid===true && !o.rejected && !o.done);
-  const agg=new Map();
-  prodOrders.forEach(o=>{
-    o.items.forEach(it=>{
-      const item=getItemById(it.id);
-      if(!item) return;
-      item.components.forEach(c=>{
-        const key=kitchenKey(c);
-        const qty=c.qty*it.qty;
-        const prev=agg.get(key)||{name:c.name,u:c.u,qty:0,state:"pending",note:""};
-        prev.qty+=qty;
-        agg.set(key,prev);
-      });
-    });
-  });
-  const prev=store.kitchen||{};
-  const next={};
-  [...agg.values()].sort((a,b)=>a.name.localeCompare(b.name)).forEach(x=>{
-    const key=kitchenKey(x);
-    const p=prev[key];
-    next[key]={...x,state:p?.state||"pending",note:p?.note||""};
-  });
-  store.kitchen=next;
-  return prodOrders;
-};
+const showLogin = () => {
+  $("#appView").classList.add("hidden")
+  $("#loginView").classList.remove("hidden")
+}
 
-const kitchenStatePill=s=>{
-  if(s==="done") return statusPill("Terminado","ok");
-  if(s==="issue") return statusPill("Incidente","bad");
-  return statusPill("Pendiente","neutral");
-};
+const seedOrders = () => {
+  if (state.orders.length) return
+  const mk = (method, accept = false) => {
+    const id = `O-${uid()}`
+    const items = [
+      { itemId: "i1", qty: 1 + (Math.random() > 0.7 ? 1 : 0) },
+      { itemId: "i3", qty: Math.random() > 0.5 ? 1 : 0 },
+      { itemId: "i4", qty: 1 },
+    ].filter((x) => x.qty > 0)
+    const total = items.reduce((a, x) => a + (state.menu.items.find((m) => m.id === x.itemId)?.price || 0) * x.qty, 0)
+    const o = {
+      id,
+      createdAt: now(),
+      student: { name: `Alumno ${id.slice(-3)}`, course: ["3°A", "4°B", "5°B", "2°C"][Math.floor(Math.random() * 4)], dni: "00.000.000" },
+      items,
+      total,
+      payment: { method, at: now() },
+      paid: true,
+      accepted: accept,
+      status: accept ? Status.ACCEPTED : Status.PAID,
+      events: [{ at: now(), type: "PAID", meta: { method } }, ...(accept ? [{ at: now(), type: "ACCEPTED" }] : [])],
+    }
+    return o
+  }
+  state.orders = [mk("MP", true), mk("Caja", true), mk("MP", false)]
+  computeArmable()
+  save()
+}
 
-const renderKitchen=()=>{
-  const prodOrders=computeKitchen();
-  const items=Object.values(store.kitchen);
-  $("#kitchenOrders").textContent=String(prodOrders.length);
-  $("#kitchenItems").textContent=String(items.length);
-  $("#kitchenTable").innerHTML=items.map(x=>`
-    <tr class="bg-transparent">
-      <td class="px-3 py-3 font-medium">${x.name}</td>
-      <td class="px-3 py-3 text-zinc-300">${x.qty}${x.u}</td>
-      <td class="px-3 py-3">${kitchenStatePill(x.state)}</td>
-      <td class="px-3 py-3 text-right">
-        <div class="inline-flex items-center gap-2">
-          <button data-kdone="${kitchenKey(x)}" class="h-9 px-3 rounded-xl border border-emerald-500/20 bg-emerald-500/10 hover:bg-emerald-500/20 text-sm inline-flex items-center gap-2 text-emerald-200"><i class="bi bi-check2"></i><span>OK</span></button>
-          <button data-kissue="${kitchenKey(x)}" class="h-9 px-3 rounded-xl border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 text-sm inline-flex items-center gap-2 text-rose-200"><i class="bi bi-exclamation-triangle"></i><span>Inc</span></button>
-        </div>
-      </td>
-    </tr>
-  `).join("")||`<tr><td colspan="4" class="px-3 py-6 text-center text-sm text-zinc-400">Sin producción (aceptado + pagado)</td></tr>`;
-  $$("[data-kdone]").forEach(b=>b.onclick=()=>setKitchenState(b.dataset.kdone,"done"));
-  $$("[data-kissue]").forEach(b=>b.onclick=()=>setKitchenIssue(b.dataset.kissue));
-};
+const resetAll = () => {
+  LS.set(STATE_KEY, seedState())
+  Object.assign(state, LS.get(STATE_KEY, seedState()))
+  save()
+}
 
-const setKitchenState=(key,state)=>{
-  if(!store.kitchen[key]) return;
-  store.kitchen[key].state=state;
-  store.kitchen[key].note=state==="done"?"":store.kitchen[key].note;
-  toast(state==="done"?"Marcado terminado":"Actualizado");
-  render();
-};
+const simulateFlow = async () => {
+  seedOrders()
+  const pick = (pred) => state.orders.find(pred)
+  const step = async (t, fn) => {
+    await Swal.fire({ icon: "info", title: t, timer: 700, showConfirmButton: false })
+    fn()
+    save()
+    stats()
+    render()
+  }
 
-const setKitchenIssue=async(key)=>{
-  if(!store.kitchen[key]) return;
-  const {isConfirmed,value}=await Swal.fire({
-    title:"Incidente",
-    html:`<div class="text-left">
-      <div class="text-[12px] text-zinc-300 mb-2">Detalle</div>
-      <input id="k_note" class="w-full h-10 px-3 rounded-xl border border-white/10 bg-white/5 focus:outline-none focus:ring-2 focus:ring-white/20 text-sm" placeholder="Ej: Falta ingrediente">
-    </div>`,
-    showCancelButton:true,
-    confirmButtonText:"Guardar",
-    cancelButtonText:"Cancelar",
-    background:"#0a0a0a",
-    color:"#e4e4e7",
-    confirmButtonColor:"#7f1d1d",
-    cancelButtonColor:"#18181b",
-    preConfirm:()=>$("#k_note",Swal.getHtmlContainer()).value.trim()
-  });
-  if(!isConfirmed) return;
-  store.kitchen[key].state="issue";
-  store.kitchen[key].note=value||"Incidente";
-  toast("Incidente marcado","warning");
-  render();
-};
+  await step("Aceptando pagadas…", () => state.orders.filter((o) => o.paid && !o.accepted).forEach((o) => (o.accepted = true, o.status = Status.ACCEPTED, o.events.push({ at: now(), type: "ACCEPTED" }))))
+  await step("Calculando cocina…", () => (computeKitchenRequired(), null))
+  await step("Produciendo alimentos…", () => Object.values(state.kitchen.stock).forEach((f) => (f.done = Math.max(f.done, f.required))))
+  await step("Generando armables…", () => computeArmable())
+  await step("Tomando comanda…", () => {
+    const o = pick((x) => x.status === Status.READY_TO_ASSEMBLE)
+    if (!o) return
+    state.assembly.locks[o.id] = { by: session()?.user || "armado", at: now() }
+    o.status = Status.ASSEMBLING
+    o.events.push({ at: now(), type: "TAKEN_FOR_ASSEMBLY" })
+  })
+  await step("Marcando lista…", () => {
+    const o = pick((x) => x.status === Status.ASSEMBLING)
+    if (!o) return
+    o.status = Status.READY
+    o.events.push({ at: now(), type: "READY" })
+    delete state.assembly.locks[o.id]
+  })
+  await step("Entregando…", () => {
+    const o = pick((x) => x.status === Status.READY)
+    if (!o) return
+    o.status = Status.DELIVERED
+    o.events.push({ at: now(), type: "DELIVERED" })
+    state.delivery.history.unshift({ at: now(), orderId: o.id, type: "DELIVERED" })
+  })
+  await Swal.fire({ icon: "success", title: "Flujo completo", text: "Menú → Pago → Aceptación → Cocina → Armado → Entrega → Métricas" })
+  route = "metrics"
+  render()
+}
 
-const requiredComponentsForOrder=o=>{
-  const req=new Map();
-  o.items.forEach(it=>{
-    const item=getItemById(it.id);
-    if(!item) return;
-    item.components.forEach(c=>{
-      const key=kitchenKey(c);
-      req.set(key,(req.get(key)||0)+c.qty*it.qty);
-    });
-  });
-  return [...req.keys()];
-};
+const bindShell = () => {
+  $$("[data-route]").forEach((b) => (b.onclick = () => (route = b.dataset.route, render())))
+  $("#btnLogout").onclick = () => (clearSession(), showLogin())
+  $("#btnSeed").onclick = () => (seedOrders(), render())
+  $("#btnReset").onclick = async () => {
+    const { isConfirmed } = await Swal.fire({ icon: "warning", title: "Reset", text: "Borrar datos mock?", showCancelButton: true, confirmButtonText: "Reset" })
+    if (!isConfirmed) return
+    resetAll()
+    render()
+  }
+  $("#btnQuickFlow").onclick = () => simulateFlow()
+}
 
-const isOrderAssemblable=o=>{
-  if(!o||o.accepted!==true||!o.paid||o.rejected||o.done) return false;
-  const req=requiredComponentsForOrder(o);
-  if(req.length===0) return false;
-  return req.every(k=>store.kitchen[k]?.state==="done");
-};
+const init = () => {
+  bindShell()
+  const s = session()
+  if (s) return showApp()
 
-const renderAssembly=()=>{
-  computeKitchen();
-  const list=store.orders.filter(o=>isOrderAssemblable(o));
-  $("#assemblyCount").textContent=`${list.length} pedidos`;
-  $("#assemblyList").innerHTML=list.map(o=>{
-    const items=o.items.map(it=>`${it.qty}× ${getItemById(it.id)?.name||it.id}`).join(" · ");
-    return `<div class="rounded-2xl border border-white/10 bg-white/5 p-3">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="font-semibold tracking-wider">${o.ticket}</div>
-          <div class="mt-1 text-[12px] text-zinc-400 truncate">${items}</div>
-        </div>
-        <div class="text-right">
-          <div class="text-sm font-semibold">${money(orderTotal(o))}</div>
-          <div class="mt-2">${statusPill("Armable","ok")}</div>
-        </div>
-      </div>
-      <div class="mt-3 flex items-center justify-between">
-        <div class="text-[12px] text-zinc-400">${o.at}</div>
-        <div class="flex items-center gap-2">
-          <button data-asm="${o.id}" class="h-10 px-3 rounded-xl border border-white/10 bg-black/20 hover:bg-white/10 text-sm inline-flex items-center gap-2"><i class="bi bi-box2-heart"></i><span>Finalizar</span></button>
-        </div>
-      </div>
-    </div>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">Sin pedidos armables</div>`;
-  $$("[data-asm]").forEach(b=>b.onclick=()=>toggleDone(b.dataset.asm));
-};
+  $("#btnLogin").onclick = async () => {
+    const u = $("#loginUser").value
+    const p = $("#loginPass").value
+    const s = auth.login(u, p)
+    if (!s) return Swal.fire({ icon: "error", title: "Login inválido", text: "Roles: admin/caja/cocina/armado · Password: devfalls" })
+    setSession(s)
+    showApp()
+    Swal.fire({ icon: "success", title: "Bienvenido", text: `${roleLabel(s.role)} · Devfalls Foodies` })
+  }
+}
 
-const renderSummary=()=>{
-  computeKitchen();
-  const totalOrders=store.orders.length;
-  const accepted=store.orders.filter(o=>o.accepted===true).length;
-  const rejected=store.orders.filter(o=>o.accepted===false).length;
-  const done=store.orders.filter(o=>o.done).length;
-  const paidAcc=store.orders.filter(o=>o.paid&&o.accepted===true);
-  const total=paidAcc.reduce((s,o)=>s+orderTotal(o),0);
-  const mp=paidAcc.filter(o=>o.pay==="mp").reduce((s,o)=>s+orderTotal(o),0);
-  const cash=paidAcc.filter(o=>o.pay==="cash").reduce((s,o)=>s+orderTotal(o),0);
-  const kd=Object.values(store.kitchen).filter(x=>x.state==="done").length;
-  const ki=Object.values(store.kitchen).filter(x=>x.state==="issue").length;
-  $("#sumOrders").textContent=String(totalOrders);
-  $("#sumAccepted").textContent=String(accepted);
-  $("#sumRejected").textContent=String(rejected);
-  $("#sumDone").textContent=String(done);
-  $("#sumTotal").textContent=money(total);
-  $("#sumMP").textContent=money(mp);
-  $("#sumCash").textContent=money(cash);
-  $("#sumKitchenDone").textContent=String(kd);
-  $("#sumKitchenIssues").textContent=String(ki);
-
-  $("#summaryList").innerHTML=store.orders.map(o=>{
-    const a=o.accepted===true?statusPill("Aceptado","ok"):o.accepted===false?statusPill("Rechazado","bad"):statusPill("Pendiente","neutral");
-    const p=o.paid?statusPill(o.pay==="mp"?"MP":"Efectivo","ok"):statusPill("No pagado","warn");
-    const d=o.done?statusPill("Finalizado","ok"):isOrderAssemblable(o)?statusPill("Armable","ok"):statusPill("—","neutral");
-    return `<div class="rounded-2xl border border-white/10 bg-white/5 p-3 flex items-center justify-between gap-2">
-      <div class="min-w-0">
-        <div class="font-semibold tracking-wider">${o.ticket}</div>
-        <div class="mt-1 text-[12px] text-zinc-400">${o.at} · ${o.items.reduce((s,i)=>s+i.qty,0)} ítems</div>
-      </div>
-      <div class="text-right">
-        <div class="text-sm font-semibold">${money(orderTotal(o))}</div>
-        <div class="mt-2 flex justify-end gap-1">${a}${p}${d}</div>
-      </div>
-    </div>`;
-  }).join("")||`<div class="text-sm text-zinc-400 p-3">—</div>`;
-};
-
-const render=()=>{
-  bindNav();
-  kpis();
-  actions();
-  if(store.active==="abm") renderABM();
-  if(store.active==="menu") renderMenu();
-  if(store.active==="student") renderStudent();
-  if(store.active==="orders") renderOrders();
-  if(store.active==="cash") renderCash();
-  if(store.active==="kitchen") renderKitchen();
-  if(store.active==="assembly") renderAssembly();
-  if(store.active==="summary") renderSummary();
-};
-
-const bind=()=>{
-  $("#btnDrawer").onclick=drawer.open;
-  $("#btnCloseDrawer").onclick=drawer.close;
-  $("#drawerBackdrop").onclick=drawer.close;
-
-  $("#btnSeed").onclick=()=>{seed();toast("Demo cargada");render()};
-  $("#btnReset").onclick=async()=>{
-    const ok=(await confirmSwal("Reset","Se borra todo el estado")).isConfirmed;
-    if(!ok) return;
-    store.abm=[];store.menu=[];store.cart=[];store.orders=[];store.kitchen={};
-    $("#abmDetail").innerHTML="";$("#abmDetailHint").textContent="Seleccioná un ítem";
-    toast("Reset listo");
-    render();
-  };
-
-  $("#btnAddProduct").onclick=()=>addItem("product");
-  $("#btnAddCombo").onclick=()=>addItem("combo");
-  $("#abmSearch").oninput=()=>renderABM();
-  $("#btnExportAbm").onclick=async()=>{
-    await Swal.fire({title:"Catálogo (mock)",html:`<pre class="text-left text-[12px] whitespace-pre-wrap">${JSON.stringify(store.abm,null,2)}</pre>`,confirmButtonText:"Cerrar",background:"#0a0a0a",color:"#e4e4e7",confirmButtonColor:"#27272a",width:900});
-  };
-
-  $("#btnAddToMenu").onclick=pickMenuItems;
-  $("#btnClearMenu").onclick=async()=>{
-    const ok=(await confirmSwal("Vaciar menú","Se oculta para alumnos")).isConfirmed;
-    if(!ok) return;
-    store.menu=[];
-    toast("Menú vacío");
-    render();
-  };
-
-  $("#studentSearch").oninput=()=>renderStudent();
-  $("#btnOpenCart").onclick=openCart;
-
-  $("#ordersFilter").onchange=()=>renderOrders();
-
-  $("#btnCashFind").onclick=cashFind;
-  $("#cashTicket").addEventListener("keydown",e=>{if(e.key==="Enter") cashFind()});
-
-  $("#btnKitchenReset").onclick=()=>{computeKitchen();toast("Recalculado");renderKitchen();renderAssembly();kpis();};
-  $("#btnAssemblyRefresh").onclick=()=>{computeKitchen();toast("Actualizado");renderAssembly();kpis();};
-
-  $("#btnPrint").onclick=()=>window.print();
-};
-
-seed();
-bind();
-setActive("abm");
+init()
