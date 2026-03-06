@@ -55,6 +55,24 @@ const seedState = () => ({
   },
   assembly: { locks: {} },
   delivery: { history: [] },
+  families: {
+    parents: [
+      { id: "p1", name: "Martín Velasco", dni: "30.123.456", phone: "11 5555-0101", email: "martin@demo.com", children: ["c1","c2"], credit: 100000 },
+      { id: "p2", name: "Laura Gómez", dni: "27.987.654", phone: "11 5555-0202", email: "laura@demo.com", children: ["c3"], credit: 0 },
+    ],
+    children: [
+      { id: "c1", name: "Tobías Velasco", course: "5°B", dni: "55.111.222" },
+      { id: "c2", name: "Sofía Velasco", course: "3°A", dni: "56.333.444" },
+      { id: "c3", name: "Benjamín Gómez", course: "4°B", dni: "54.777.888" },
+      { id: "c4", name: "Emma Fernández", course: "2°C", dni: "57.999.000" },
+    ],
+    activeParentId: "p1",
+    spend: [],
+  },
+  dining: {
+    date: new Date().toLocaleDateString("es-AR"),
+    attendance: [],
+  },
   metrics: {
     kpis: { avgPrepMin: 14, avgAssembleMin: 6, incidentsRate: 2.1, throughput: 78 },
     charts: {
@@ -72,21 +90,25 @@ const setSession = (s) => LS.set(SESSION_KEY, s)
 const clearSession = () => LS.del(SESSION_KEY)
 
 const auth = {
-  login: (u, p) => {
-    const roles = ["admin", "caja", "cocina", "armado"]
-    if (!roles.includes((u || "").trim())) return null
-    if ((p || "").trim() !== "devfalls") return null
-    return { user: u.trim(), role: u.trim(), at: now() }
-  },
+  login: (u, p) => ({ user: (u || "demo").trim() || "demo", role: "admin", at: now() }),
 }
 
-const routes = ["menu", "shop", "orders", "kitchen", "assembly", "delivery", "metrics"]
+const routes = ["menu", "families", "dining", "shop", "orders", "kitchen", "assembly", "delivery", "metrics"]
 let route = "menu"
 let charts = {}
 
 const badge = (t, variant = "light") => `<span class="badge badge-${variant}">${t}</span>`
 const money = (n) => `$ ${fmt(n)}`
-const roleLabel = (r) => ({ admin: "Administrador", caja: "Caja / Buffet", cocina: "Cocina", armado: "Armado" }[r] || r)
+const roleLabel = () => "Demo"
+const childById = (id) => state.families.children.find((c) => c.id === id)
+const parentById = (id) => state.families.parents.find((p) => p.id === id)
+const activeParent = () => parentById(state.families.activeParentId) || state.families.parents[0]
+const ensureAttendance = () => {
+  if (state.dining.attendance.length) return
+  const rows = state.families.children.map((c) => ({ id: `a-${uid()}`, childId: c.id, date: state.dining.date, attended: null, verified: false, at: null }))
+  state.dining.attendance = rows
+}
+const attendanceCount = () => state.dining.attendance.filter((a) => a.attended === true && a.verified).length
 
 const computeKitchenRequired = () => {
   Object.values(state.kitchen.stock).forEach((x) => (x.required = 0))
@@ -121,6 +143,7 @@ const computeArmable = () => {
 }
 
 const stats = () => {
+  ensureAttendance()
   const total = state.orders.length
   const paid = state.orders.filter((o) => o.paid).length
   const accepted = state.orders.filter((o) => o.accepted).length
@@ -129,6 +152,7 @@ const stats = () => {
   $("#statPaid").textContent = paid
   $("#statAccepted").textContent = accepted
   $("#statArmable").textContent = armable
+  $("#statAttendance").textContent = attendanceCount()
 }
 
 const navSetActive = () => {
@@ -141,14 +165,317 @@ const pageMeta = (t, s) => {
   $("#pageSubtitle").textContent = s
 }
 
+const chargeCredit = async (parentId) => {
+  const p = parentById(parentId)
+  if (!p) return
+  const { value } = await Swal.fire({
+    title: "Cargar crédito",
+    html: `<div class="grid gap-2 text-left">
+      <input id="cAmount" class="input" inputmode="numeric" placeholder="Monto (ej: 100000)" value="100000" />
+      <select id="cMethod" class="input">
+        <option value="Mercado Pago">Mercado Pago</option>
+        <option value="Tarjeta">Tarjeta</option>
+        <option value="Transferencia">Transferencia</option>
+      </select>
+    </div>`,
+    confirmButtonText: "Cargar",
+    showCancelButton: true,
+    preConfirm: () => ({ amount: Number($("#cAmount").value), method: $("#cMethod").value }),
+  })
+  if (!value?.amount || value.amount <= 0) return
+  p.credit += value.amount
+  state.families.spend.unshift({ id: `t-${uid()}`, at: now(), parentId, type: "CREDIT_TOPUP", amount: value.amount, method: value.method })
+  save()
+  render()
+  Swal.fire({ icon: "success", title: "Crédito cargado", text: `${p.name}: ${money(p.credit)}` })
+}
+
+const registerParentFlow = async () => {
+  const r1 = await Swal.fire({
+    title: "Registro (Padre/Madre)",
+    html: `<div class="grid gap-2 text-left">
+      <input id="rpName" class="input" placeholder="Nombre y apellido" value="Padre Demo" />
+      <input id="rpDni" class="input" placeholder="DNI" value="30.000.000" />
+      <input id="rpMail" class="input" placeholder="Email" value="padre@demo.com" />
+      <input id="rpPhone" class="input" placeholder="Teléfono" value="11 5555-0303" />
+    </div>`,
+    confirmButtonText: "Crear cuenta",
+    showCancelButton: true,
+    preConfirm: () => ({
+      name: $("#rpName").value.trim(),
+      dni: $("#rpDni").value.trim(),
+      email: $("#rpMail").value.trim(),
+      phone: $("#rpPhone").value.trim(),
+    }),
+  })
+  if (!r1.value?.name) return
+  const pid = `p-${uid()}`
+  state.families.parents.unshift({ id: pid, name: r1.value.name, dni: r1.value.dni, email: r1.value.email, phone: r1.value.phone, children: [], credit: 0 })
+  state.families.activeParentId = pid
+  const r2 = await Swal.fire({
+    title: "Asociar hijos/as",
+    html: `<div class="grid gap-2 text-left">
+      <div class="text-sm text-gray-500">Agregá 1 o 2 hijos/as para la demo.</div>
+      <input id="ch1" class="input" placeholder="Nombre hijo/a 1" value="Hijo Demo 1" />
+      <input id="cc1" class="input" placeholder="Curso" value="5°B" />
+      <input id="ch2" class="input" placeholder="Nombre hijo/a 2 (opcional)" value="Hijo Demo 2" />
+      <input id="cc2" class="input" placeholder="Curso (opcional)" value="3°A" />
+    </div>`,
+    confirmButtonText: "Asociar",
+    showCancelButton: true,
+    preConfirm: () => ({
+      a: { name: $("#ch1").value.trim(), course: $("#cc1").value.trim() },
+      b: { name: $("#ch2").value.trim(), course: $("#cc2").value.trim() },
+    }),
+  })
+  if (!r2.value?.a?.name) return
+  const addChild = (x) => {
+    const cid = `c-${uid()}`
+    state.families.children.unshift({ id: cid, name: x.name, course: x.course || "—", dni: String(Math.floor(50_000_000 + Math.random() * 9_000_000)).replace(/\B(?=(\d{3})+(?!\d))/g,".") })
+    parentById(pid).children.push(cid)
+  }
+  addChild(r2.value.a)
+  if (r2.value.b?.name) addChild(r2.value.b)
+  ensureAttendance()
+  save()
+  await Swal.fire({ icon: "success", title: "Cuenta creada", text: "Familia registrada y hijos/as asociados (mock)." })
+  await chargeCredit(pid)
+}
+
+const spendFromCredit = (parentId, amount, meta) => {
+  const p = parentById(parentId)
+  if (!p) return { ok: false }
+  const before = p.credit
+  const after = before - amount
+  p.credit = Math.max(0, after)
+  state.families.spend.unshift({ id: `s-${uid()}`, at: now(), parentId, type: "SPEND", amount, meta, insufficient: after < 0 })
+  return { ok: after >= 0, insufficient: after < 0 }
+}
+
+const morosos = () => {
+  const out = new Map()
+  for (const s of state.families.spend.filter((x) => x.type === "SPEND" && x.insufficient)) {
+    const p = parentById(s.parentId)
+    if (!p) continue
+    out.set(p.id, { parent: p, count: (out.get(p.id)?.count || 0) + 1, debt: (out.get(p.id)?.debt || 0) + Math.abs((p.credit - 0) - 0) })
+  }
+  const alsoNoCredit = state.families.parents.filter((p) => p.credit === 0 && state.families.spend.some((s) => s.parentId === p.id && s.type === "SPEND"))
+  alsoNoCredit.forEach((p) => { if (!out.has(p.id)) out.set(p.id, { parent: p, count: 1, debt: 0 }) })
+  return [...out.values()]
+}
+
 const render = () => {
   navSetActive()
   stats()
   const el = $("#content")
   if (!el) return
-  const role = session()?.role || "admin"
-  const lock = (only) => only.includes(role)
-  const deny = (msg) => `<div class="card border border-black/10 p-8 shadow-soft"><div class="text-xl font-black">Acceso restringido</div><div class="text-gray-500 mt-2">${msg}</div></div>`
+
+  if (route === "families") {
+    pageMeta("Familias", "Padres/madres, hijos/as asociados y línea de crédito")
+    const ap = activeParent()
+    const children = ap?.children?.map(childById).filter(Boolean) || []
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Padre/Madre activo</div>
+              <div class="text-2xl font-black tracking-tight mt-1">${ap?.name || "—"}</div>
+              <div class="text-sm text-gray-500 mt-1">${ap?.email || ""} · ${ap?.phone || ""}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Crédito</div>
+              <div class="text-2xl font-black mt-1">${money(ap?.credit || 0)}</div>
+              <div class="mt-2 flex justify-end gap-2">
+                <button id="btnTopup" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Cargar</button>
+                <button id="btnSwitchParent" class="btn btn-ghost ring-soft"><i class="bi bi-shuffle"></i></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Hijo/a</th><th>Curso</th><th>DNI</th><th class="text-right">Acción</th></tr></thead>
+              <tbody>
+                ${children.length ? children.map((c) => `
+                  <tr>
+                    <td class="font-black">${c.name}</td>
+                    <td>${c.course}</td>
+                    <td class="text-gray-600">${c.dni}</td>
+                    <td class="text-right">
+                      <button class="btn btn-ghost ring-soft" data-act="spendDemo" data-child="${c.id}">
+                        <i class="bi bi-bag"></i> Simular gasto
+                      </button>
+                    </td>
+                  </tr>
+                `).join("") : `<tr><td colspan="4" class="text-gray-500">Asociá hijos/as para habilitar crédito.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Idea</div>
+            <div class="text-sm text-gray-500 mt-1">Los padres cargan un monto mensual y el consumo de buffet/comedor descuenta del crédito.</div>
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Acciones</div>
+          <div class="mt-4 grid gap-2">
+            <button id="btnRegisterParent" class="btn btn-primary justify-center"><i class="bi bi-person-plus"></i> Registrar familia</button>
+            <button id="btnGoDining" class="btn btn-ghost ring-soft justify-center"><i class="bi bi-clipboard-check"></i> Ir a Comedor</button>
+            <button id="btnGoShop2" class="btn btn-ghost ring-soft justify-center"><i class="bi bi-bag-check"></i> Ir a Compra</button>
+          </div>
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Demo</div>
+            <div class="text-sm text-gray-500 mt-1">Podés cambiar el padre/madre activo y cargar crédito para mostrar el flujo.</div>
+          </div>
+        </div>
+      </div>
+    `
+    $("#btnTopup").onclick = () => chargeCredit(ap.id)
+    $("#btnRegisterParent").onclick = () => registerParentFlow().then(render)
+    $("#btnGoDining").onclick = () => (route = "dining", render())
+    $("#btnGoShop2").onclick = () => (route = "shop", render())
+    $("#btnSwitchParent").onclick = async () => {
+      const opts = Object.fromEntries(state.families.parents.map((p) => [p.id, `${p.name} · ${money(p.credit)}`]))
+      const { value } = await Swal.fire({ title: "Cambiar padre/madre", input: "select", inputOptions: opts, inputValue: state.families.activeParentId, showCancelButton: true, confirmButtonText: "Cambiar" })
+      if (!value) return
+      state.families.activeParentId = value
+      save()
+      render()
+    }
+    $$('[data-act="spendDemo"]').forEach((b) => {
+      b.onclick = async () => {
+        const child = childById(b.dataset.child)
+        const ap = activeParent()
+        const { value } = await Swal.fire({ title: `Simular consumo (${child?.name || ""})`, input: "number", inputValue: 15000, showCancelButton: true, confirmButtonText: "Consumir" })
+        const amt = Number(value)
+        if (!amt || amt <= 0) return
+        const r = spendFromCredit(ap.id, amt, { childId: child?.id, kind: "BUFFET" })
+        save()
+        if (!r.ok) Swal.fire({ icon: "warning", title: "Crédito insuficiente", text: "Se registró consumo y queda como moroso (mock)." })
+        else Swal.fire({ icon: "success", title: "Consumo registrado", text: `${money(amt)} descontados. Crédito: ${money(ap.credit)}` })
+        render()
+      }
+    })
+    return
+  }
+
+  if (route === "dining") {
+    pageMeta("Comedor", "Listado de alumnos y asistencia con validación por huella (mock)")
+    ensureAttendance()
+    const rows = state.dining.attendance.map((a) => ({ a, c: childById(a.childId) })).filter((x) => x.c)
+    const total = rows.length
+    const ok = rows.filter((x) => x.a.attended === true && x.a.verified).length
+    const no = rows.filter((x) => x.a.attended === false && x.a.verified).length
+    el.innerHTML = `
+      <div class="grid lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Asistencia del día</div>
+              <div class="text-2xl font-black tracking-tight mt-1">${state.dining.date}</div>
+              <div class="text-sm text-gray-500 mt-1">Total: <span class="font-semibold text-gray-900">${total}</span> · Asistió: <span class="font-semibold text-gray-900">${ok}</span> · No asistió: <span class="font-semibold text-gray-900">${no}</span></div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btnResetAttend" class="btn btn-ghost ring-soft"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
+              <button id="btnAttendStats" class="btn btn-primary"><i class="bi bi-fingerprint"></i> Validar demo</button>
+            </div>
+          </div>
+
+          <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Alumno/a</th><th>Curso</th><th>Estado</th><th class="text-right">Marcar</th></tr></thead>
+              <tbody>
+                ${rows.map(({ a, c }) => {
+                  const st = a.verified ? (a.attended ? badge("Asistió", "dark") : badge("No asistió", "light")) : badge("Pendiente", "light")
+                  return `
+                    <tr>
+                      <td class="font-black">${c.name}</td>
+                      <td>${c.course}</td>
+                      <td>${st}<div class="text-xs text-gray-500 mt-1">${a.at ? new Date(a.at).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"}) : ""}</div></td>
+                      <td class="text-right">
+                        <div class="flex justify-end gap-2">
+                          <button class="btn btn-primary" data-act="attendYes" data-id="${a.id}"><i class="bi bi-check2"></i> Asistió</button>
+                          <button class="btn btn-ghost ring-soft" data-act="attendNo" data-id="${a.id}"><i class="bi bi-x-lg"></i></button>
+                        </div>
+                      </td>
+                    </tr>
+                  `
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Total asistencias</div>
+          <div class="text-4xl font-black mt-2">${ok}</div>
+          <div class="text-sm text-gray-500 mt-2">Se confirma con huella digital (mock USB).</div>
+          <div class="mt-6 p-4 rounded-2xl border border-black/10">
+            <div class="font-black">Flujo</div>
+            <div class="text-sm text-gray-500 mt-1">Marcar → Modal huella → Verificado → Asistencia registrada.</div>
+          </div>
+          <button id="btnGoFamilies" class="btn btn-primary w-full justify-center mt-6"><i class="bi bi-people"></i> Ir a Familias</button>
+        </div>
+      </div>
+    `
+    $("#btnGoFamilies").onclick = () => (route = "families", render())
+    $("#btnResetAttend").onclick = () => {
+      state.dining.attendance.forEach((a) => (a.attended = null, a.verified = false, a.at = null))
+      save()
+      render()
+    }
+    $("#btnAttendStats").onclick = async () => Swal.fire({ icon: "info", title: "Dispositivo USB", text: "Demo: lector conectado y listo (mock)." })
+
+    const verifyFinger = async (childName) => {
+      const r = await Swal.fire({
+        title: "Validación por huella",
+        html: `<div class="grid gap-3 text-left">
+          <div class="p-4 rounded-2xl border border-black/10">
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Alumno/a</div>
+            <div class="font-black mt-1">${childName}</div>
+          </div>
+          <div class="p-4 rounded-2xl bg-black text-white">
+            <div class="flex items-center gap-2"><i class="bi bi-usb"></i><div class="font-black">Lector USB</div></div>
+            <div class="text-white/70 text-sm mt-1">Apoyá el dedo en el sensor…</div>
+          </div>
+        </div>`,
+        showCancelButton: true,
+        confirmButtonText: "Simular lectura",
+        cancelButtonText: "Cancelar",
+      })
+      if (!r.isConfirmed) return false
+      const ok = Math.random() > 0.12
+      if (!ok) await Swal.fire({ icon: "error", title: "Huella no válida", text: "No coincide con el alumno/a (mock)." })
+      return ok
+    }
+
+    const markAttendance = async (id, attended) => {
+      const row = state.dining.attendance.find((x) => x.id === id)
+      const c = childById(row?.childId)
+      if (!row || !c) return
+      const ok = await verifyFinger(c.name)
+      if (!ok) return
+      row.attended = attended
+      row.verified = true
+      row.at = now()
+      save()
+      render()
+      Swal.fire({ icon: "success", title: "Asistencia registrada", text: `${c.name}: ${attended ? "Asistió" : "No asistió"}` })
+    }
+
+    $$("[data-act]").forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.id
+        const act = b.dataset.act
+        if (act === "attendYes") markAttendance(id, true)
+        if (act === "attendNo") markAttendance(id, false)
+      }
+    })
+    return
+  }
 
   if (route === "menu") {
     pageMeta("Menú", "Publicación, disponibilidad y ventana horaria")
@@ -207,14 +534,12 @@ const render = () => {
       </div>
     `
     $("#btnTogglePublish").onclick = async () => {
-      if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
       state.menu.published = !state.menu.published
       save()
       render()
     }
     $("#btnClone").onclick = async () => Swal.fire({ icon: "success", title: "Clonado", text: "Menú duplicado (mock)" })
     $("#btnNewItem").onclick = async () => {
-      if (!lock(["admin"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin" })
       const { value } = await Swal.fire({
         title: "Nuevo item",
         html: `<div class="grid gap-2 text-left">
@@ -237,7 +562,6 @@ const render = () => {
       render()
     }
     $("#btnSetWindow").onclick = async () => {
-      if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
       const { value } = await Swal.fire({
         title: "Ventana horaria",
         html: `<div class="grid gap-2 text-left">
@@ -256,7 +580,6 @@ const render = () => {
     $("#btnAudit").onclick = async () => Swal.fire({ icon: "info", title: "Trazabilidad", text: "Eventos y cambios de menú (mock)" })
     $$('[data-action="toggleItem"]').forEach((b) => {
       b.onclick = async () => {
-        if (!lock(["admin", "caja"])) return Swal.fire({ icon: "info", title: "Sin permisos", text: "Solo admin/caja" })
         const id = b.dataset.id
         const it = state.menu.items.find((x) => x.id === id)
         if (!it) return
@@ -275,6 +598,8 @@ const render = () => {
       return
     }
 
+    const ap = activeParent()
+    const children = ap?.children?.map(childById).filter(Boolean) || []
     const cartKey = "devfalls_cart"
     const cart = LS.get(cartKey, {})
     const items = state.menu.items.filter((x) => x.available > 0)
@@ -289,7 +614,23 @@ const render = () => {
               <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Menú disponible</div>
               <div class="text-lg font-black mt-1">${state.menu.date}</div>
             </div>
-            <div class="pill text-sm text-gray-600 flex items-center gap-2"><i class="bi bi-clock"></i> ${state.menu.window.from}–${state.menu.window.to}</div>
+            <div class="flex items-center gap-2">
+              <div class="pill text-sm text-gray-600 flex items-center gap-2"><i class="bi bi-clock"></i> ${state.menu.window.from}–${state.menu.window.to}</div>
+              <button id="btnPickChild" class="btn btn-ghost ring-soft"><i class="bi bi-person"></i> Elegir hijo/a</button>
+            </div>
+          </div>
+
+          <div class="mt-4 p-4 rounded-2xl border border-black/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Padre/Madre</div>
+              <div class="font-black">${ap?.name || "—"}</div>
+              <div class="text-sm text-gray-500">Crédito: <span class="font-semibold text-gray-900">${money(ap?.credit || 0)}</span></div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Hijo/a seleccionado</div>
+              <div id="pickedChild" class="font-black">${children[0]?.name || "Sin hijos/as"}</div>
+              <div class="text-sm text-gray-500">${children[0]?.course || ""}</div>
+            </div>
           </div>
 
           <div class="mt-6 grid sm:grid-cols-2 gap-3">
@@ -350,14 +691,19 @@ const render = () => {
 
           <div class="mt-6 p-4 rounded-2xl border border-black/10">
             <div class="font-black">Regla</div>
-            <div class="text-sm text-gray-500 mt-1">Pago no implica producción. Se requiere <span class="font-semibold text-gray-900">Aceptación</span>.</div>
+            <div class="text-sm text-gray-500 mt-1">El consumo descuenta crédito del padre/madre activo. Si no alcanza, queda como <span class="font-semibold text-gray-900">moroso</span> (mock).</div>
           </div>
         </div>
       </div>
     `
 
+    const pickedKey = "devfalls_picked_child"
+    if (!LS.get(pickedKey, null) && children[0]) LS.set(pickedKey, children[0].id)
+    const picked = childById(LS.get(pickedKey, children[0]?.id))
+    if ($("#pickedChild")) $("#pickedChild").textContent = picked?.name || "Sin hijos/as"
     const setCart = (c) => (LS.set(cartKey, c), render())
     const mutate = (id, fn) => setCart({ ...cart, [id]: Math.max(0, fn(cart[id] || 0)) })
+
     $$("[data-act]").forEach((b) => {
       const id = b.dataset.id
       const act = b.dataset.act
@@ -368,15 +714,29 @@ const render = () => {
       }
     })
 
+    $("#btnPickChild").onclick = async () => {
+      const ap = activeParent()
+      const children = ap?.children?.map(childById).filter(Boolean) || []
+      if (!children.length) return Swal.fire({ icon: "info", title: "Sin hijos/as", text: "Registrá una familia para asociar hijos/as." })
+      const opts = Object.fromEntries(children.map((c) => [c.id, `${c.name} · ${c.course}`]))
+      const { value } = await Swal.fire({ title: "Elegir hijo/a", input: "select", inputOptions: opts, inputValue: LS.get(pickedKey, children[0].id), showCancelButton: true, confirmButtonText: "Elegir" })
+      if (!value) return
+      LS.set(pickedKey, value)
+      render()
+    }
+
     const createOrder = (paidMethod) => {
+      const ap = activeParent()
+      const child = childById(LS.get(pickedKey, ap?.children?.[0]))
       const lines = Object.entries(LS.get(cartKey, {})).map(([itemId, qty]) => ({ itemId, qty })).filter((x) => x.qty > 0)
       if (!lines.length) return null
       const id = `O-${uid()}`
       const total = lines.reduce((a, x) => a + (state.menu.items.find((m) => m.id === x.itemId)?.price || 0) * x.qty, 0)
+      const spend = spendFromCredit(ap.id, total, { childId: child?.id, kind: "BUFFET", orderId: id })
       const order = {
         id,
         createdAt: now(),
-        student: { name: "Alumno Demo", course: "5°B", dni: "00.000.000" },
+        student: { name: child?.name || "Alumno Demo", course: child?.course || "—", dni: child?.dni || "00.000.000" },
         items: lines,
         total,
         payment: { method: paidMethod, at: now() },
@@ -384,25 +744,29 @@ const render = () => {
         accepted: false,
         status: Status.PAID,
         notes: "",
+        parentId: ap.id,
+        creditOk: spend.ok,
         events: [{ at: now(), type: "PAID", meta: { method: paidMethod } }],
       }
       state.orders.unshift(order)
       save()
       LS.set(cartKey, {})
-      return order
+      return { order, spend }
     }
 
     $("#btnPayMP").onclick = async () => {
-      const o = createOrder("MP")
-      if (!o) return
-      await Swal.fire({ icon: "success", title: "Pago aprobado", text: `Comanda ${o.id} creada. Pendiente de aceptación.` })
+      const r = createOrder("MP")
+      if (!r) return
+      if (!r.spend.ok) await Swal.fire({ icon: "warning", title: "Crédito insuficiente", text: `Comanda ${r.order.id} creada. Queda como moroso (mock).` })
+      else await Swal.fire({ icon: "success", title: "Pago aprobado", text: `Comanda ${r.order.id} creada. Pendiente de aceptación.` })
       route = "orders"
       render()
     }
     $("#btnPayCash").onclick = async () => {
-      const o = createOrder("Caja")
-      if (!o) return
-      await Swal.fire({ icon: "success", title: "Pago en caja", text: `Comanda ${o.id} creada. Pendiente de aceptación.` })
+      const r = createOrder("Caja")
+      if (!r) return
+      if (!r.spend.ok) await Swal.fire({ icon: "warning", title: "Crédito insuficiente", text: `Comanda ${r.order.id} creada. Queda como moroso (mock).` })
+      else await Swal.fire({ icon: "success", title: "Pago en caja", text: `Comanda ${r.order.id} creada. Pendiente de aceptación.` })
       route = "orders"
       render()
     }
@@ -412,11 +776,6 @@ const render = () => {
 
   if (route === "orders") {
     pageMeta("Órdenes", "Bandeja operativa: aceptar / rechazar / cancelar con motivo")
-    if (!lock(["admin", "caja"])) {
-      el.innerHTML = deny("Esta sección es para Caja/Buffet o Admin.")
-      return
-    }
-
     const rows = state.orders
     const statusPill = (s) => {
       const dark = [Status.REJECTED, Status.CANCELLED, Status.DELIVERED].includes(s)
@@ -438,15 +797,26 @@ const render = () => {
             </div>
           </div>
 
+          <div class="mt-4 p-4 rounded-2xl border border-black/10 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Padre/Madre activo</div>
+              <div class="font-black">${activeParent()?.name || "—"}</div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Crédito</div>
+              <div class="font-black">${money(activeParent()?.credit || 0)}</div>
+            </div>
+          </div>
+
           <div class="mt-6 overflow-hidden rounded-2xl border border-black/10">
             <table class="table">
-              <thead><tr><th>Comanda</th><th>Alumno</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+              <thead><tr><th>Comanda</th><th>Alumno/a</th><th>Total</th><th>Estado</th><th></th></tr></thead>
               <tbody>
                 ${rows.length ? rows.map((o) => `
                   <tr>
                     <td class="font-black">${o.id}<div class="text-xs text-gray-500 mt-1">${new Date(o.createdAt).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</div></td>
                     <td class="font-semibold">${o.student.name}<div class="text-xs text-gray-500 mt-1">${o.student.course}</div></td>
-                    <td class="font-black">${money(o.total)}<div class="text-xs text-gray-500 mt-1">${o.payment.method}</div></td>
+                    <td class="font-black">${money(o.total)}<div class="text-xs ${o.creditOk ? "text-gray-500" : "text-black"} mt-1">${o.creditOk ? o.payment.method : "Moroso"}</div></td>
                     <td>${statusPill(o.status)}</td>
                     <td class="text-right">
                       <div class="flex justify-end gap-2">
@@ -476,8 +846,8 @@ const render = () => {
               <div class="text-3xl font-black mt-2">${state.orders.filter((o) => o.paid && !o.accepted && ![Status.REJECTED,Status.CANCELLED].includes(o.status)).length}</div>
             </div>
             <div class="kpi">
-              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">En preparación / armables</div>
-              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => [Status.PREPARING, Status.READY_TO_ASSEMBLE].includes(o.status)).length}</div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Morosos</div>
+              <div class="text-3xl font-black mt-2">${state.orders.filter((o) => o.creditOk === false).length}</div>
             </div>
           </div>
         </div>
@@ -505,11 +875,17 @@ const render = () => {
         const m = state.menu.items.find((i) => i.id === x.itemId)
         return `<div class="flex items-center justify-between gap-3"><div class="font-semibold">${m?.name || x.itemId}</div><div class="text-sm text-gray-500">×${x.qty}</div></div>`
       }).join("")
+      const p = parentById(o.parentId)
       return Swal.fire({
         title: `Comanda ${o.id}`,
         html: `<div class="grid gap-3 text-left">
           <div class="p-4 rounded-2xl border border-black/10">
-            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Alumno</div>
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Familia</div>
+            <div class="font-black mt-1">${p?.name || "—"}</div>
+            <div class="text-sm text-gray-500 mt-1">Crédito OK: <span class="font-semibold text-gray-900">${o.creditOk ? "Sí" : "No (moroso)"}</span></div>
+          </div>
+          <div class="p-4 rounded-2xl border border-black/10">
+            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Alumno/a</div>
             <div class="font-black mt-1">${o.student.name} · ${o.student.course}</div>
           </div>
           <div class="p-4 rounded-2xl border border-black/10">
@@ -529,12 +905,7 @@ const render = () => {
       const { value } = await Swal.fire({
         title,
         input: "select",
-        inputOptions: {
-          "Sin stock": "Sin stock",
-          "Ventana cerrada": "Ventana cerrada",
-          "Error de comanda": "Error de comanda",
-          "Otro": "Otro",
-        },
+        inputOptions: { "Sin stock": "Sin stock", "Ventana cerrada": "Ventana cerrada", "Error de comanda": "Error de comanda", "Otro": "Otro" },
         inputPlaceholder: "Elegí un motivo",
         showCancelButton: true,
         confirmButtonText: "Confirmar",
@@ -575,11 +946,6 @@ const render = () => {
 
   if (route === "kitchen") {
     pageMeta("Cocina", "Tabla dinámica por alimento operativo (total / parcial)")
-    if (!lock(["admin", "cocina"])) {
-      el.innerHTML = deny("Esta sección es para Cocina o Admin.")
-      return
-    }
-
     computeKitchenRequired()
     const rows = Object.entries(state.kitchen.stock).map(([k, v]) => ({ k, ...v }))
     el.innerHTML = `
@@ -695,11 +1061,6 @@ const render = () => {
 
   if (route === "assembly") {
     pageMeta("Armado", "Tomar comanda armable, armar y marcar lista")
-    if (!lock(["admin", "armado"])) {
-      el.innerHTML = deny("Esta sección es para Armado o Admin.")
-      return
-    }
-
     computeArmable()
     const armables = state.orders.filter((o) => o.status === Status.READY_TO_ASSEMBLE)
     const taken = state.orders.filter((o) => o.status === Status.ASSEMBLING)
@@ -808,11 +1169,6 @@ const render = () => {
 
   if (route === "delivery") {
     pageMeta("Entrega", "Confirmar entrega / no entrega / devolución")
-    if (!lock(["admin", "caja", "armado"])) {
-      el.innerHTML = deny("Entrega disponible para Caja/Armado/Admin.")
-      return
-    }
-
     const ready = state.orders.filter((o) => o.status === Status.READY)
     const delivered = state.orders.filter((o) => o.status === Status.DELIVERED).slice(0, 6)
 
@@ -914,14 +1270,16 @@ const render = () => {
   }
 
   if (route === "metrics") {
-    pageMeta("Métricas", "KPIs + gráficos (hardcode)")
+    pageMeta("Métricas", "KPIs + gráficos + morosidad (hardcode)")
     const k = state.metrics.kpis
     const statuses = Object.values(Status)
     const countByStatus = Object.fromEntries(statuses.map((s) => [s, 0]))
     state.orders.forEach((o) => (countByStatus[o.status] = (countByStatus[o.status] || 0) + 1))
+    const mor = state.orders.filter((o) => o.creditOk === false).length
+    const morParents = new Set(state.orders.filter((o) => o.creditOk === false).map((o) => o.parentId)).size
 
     el.innerHTML = `
-      <div class="grid lg:grid-cols-4 gap-4">
+      <div class="grid lg:grid-cols-5 gap-4">
         <div class="kpi">
           <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Prep (prom.)</div>
           <div class="text-3xl font-black mt-2">${k.avgPrepMin}<span class="text-base font-semibold text-gray-500 ml-1">min</span></div>
@@ -937,6 +1295,11 @@ const render = () => {
         <div class="kpi">
           <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Throughput</div>
           <div class="text-3xl font-black mt-2">${k.throughput}<span class="text-base font-semibold text-gray-500 ml-1">/h</span></div>
+        </div>
+        <div class="kpi">
+          <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Morosidad</div>
+          <div class="text-3xl font-black mt-2">${mor}<span class="text-base font-semibold text-gray-500 ml-1">comandas</span></div>
+          <div class="text-sm text-gray-500 mt-1">${morParents} familias</div>
         </div>
       </div>
 
@@ -964,31 +1327,66 @@ const render = () => {
         </div>
       </div>
 
-      <div class="mt-4 card border border-black/10 p-6 shadow-soft">
-        <div class="flex items-center justify-between">
-          <div>
-            <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Historial</div>
-            <div class="text-lg font-black mt-1">Incidencias y entregas (últimas)</div>
+      <div class="mt-4 grid lg:grid-cols-2 gap-4">
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Morosos</div>
+              <div class="text-lg font-black mt-1">Familias con crédito insuficiente</div>
+            </div>
+            <button id="btnMorDemo" class="btn btn-ghost ring-soft"><i class="bi bi-exclamation-triangle"></i> Generar moroso</button>
           </div>
-          <button id="btnExportMock" class="btn btn-ghost ring-soft"><i class="bi bi-download"></i> Export mock</button>
+          <div class="mt-4 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Familia</th><th>Crédito</th><th class="text-right">Eventos</th></tr></thead>
+              <tbody>
+                ${
+                  (() => {
+                    const byParent = new Map()
+                    state.orders.filter((o) => o.creditOk === false).forEach((o) => byParent.set(o.parentId, (byParent.get(o.parentId) || 0) + 1))
+                    const rows = [...byParent.entries()].map(([pid, c]) => ({ p: parentById(pid), c })).filter((x) => x.p)
+                    return rows.length
+                      ? rows.map(({ p, c }) => `
+                          <tr>
+                            <td class="font-black">${p.name}</td>
+                            <td>${money(p.credit)}</td>
+                            <td class="text-right">${badge(`${c}`, "dark")}</td>
+                          </tr>
+                        `).join("")
+                      : `<tr><td colspan="3" class="text-gray-500">Sin morosos por ahora.</td></tr>`
+                  })()
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div class="mt-4 overflow-hidden rounded-2xl border border-black/10">
-          <table class="table">
-            <thead><tr><th>Hora</th><th>Comanda</th><th>Evento</th><th>Detalle</th></tr></thead>
-            <tbody>
-              ${
-                [...state.delivery.history].slice(0, 10).map((h) => `
-                  <tr>
-                    <td>${new Date(h.at).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</td>
-                    <td class="font-black">${h.orderId}</td>
-                    <td>${badge(h.type, h.type === "DELIVERED" ? "dark" : "light")}</td>
-                    <td class="text-gray-600">${h.reason || "—"}</td>
-                  </tr>
-                `).join("") || `<tr><td colspan="4" class="text-gray-500">Sin eventos todavía.</td></tr>`
-              }
-            </tbody>
-          </table>
+        <div class="card border border-black/10 p-6 shadow-soft">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Historial</div>
+              <div class="text-lg font-black mt-1">Entregas e incidencias</div>
+            </div>
+            <button id="btnExportMock" class="btn btn-ghost ring-soft"><i class="bi bi-download"></i> Export mock</button>
+          </div>
+
+          <div class="mt-4 overflow-hidden rounded-2xl border border-black/10">
+            <table class="table">
+              <thead><tr><th>Hora</th><th>Comanda</th><th>Evento</th><th>Detalle</th></tr></thead>
+              <tbody>
+                ${
+                  [...state.delivery.history].slice(0, 10).map((h) => `
+                    <tr>
+                      <td>${new Date(h.at).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"})}</td>
+                      <td class="font-black">${h.orderId}</td>
+                      <td>${badge(h.type, h.type === "DELIVERED" ? "dark" : "light")}</td>
+                      <td class="text-gray-600">${h.reason || "—"}</td>
+                    </tr>
+                  `).join("") || `<tr><td colspan="4" class="text-gray-500">Sin eventos todavía.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     `
@@ -1012,6 +1410,19 @@ const render = () => {
     })
 
     $("#btnExportMock").onclick = async () => Swal.fire({ icon: "success", title: "Export", text: "CSV/PDF export (mock)" })
+    $("#btnMorDemo").onclick = async () => {
+      const p = state.families.parents[Math.floor(Math.random() * state.families.parents.length)]
+      const child = childById(p.children?.[0] || state.families.children[0]?.id)
+      if (!p || !child) return
+      const id = `O-${uid()}`
+      const total = 45000
+      const spend = spendFromCredit(p.id, total, { childId: child.id, kind: "BUFFET", orderId: id })
+      const order = { id, createdAt: now(), student: { name: child.name, course: child.course, dni: child.dni }, items: [{ itemId: "i1", qty: 1 }], total, payment: { method: "MP", at: now() }, paid: true, accepted: false, status: Status.PAID, notes: "", parentId: p.id, creditOk: spend.ok, events: [{ at: now(), type: "PAID", meta: { method: "MP" } }] }
+      state.orders.unshift(order)
+      save()
+      render()
+      Swal.fire({ icon: "warning", title: "Morosidad generada", text: "Se creó una comanda con crédito insuficiente (mock)." })
+    }
     return
   }
 
@@ -1020,21 +1431,21 @@ const render = () => {
     <div class="card border border-black/10 p-10 shadow-soft">
       <div class="text-xs font-bold tracking-widest uppercase text-gray-500">Devfalls Foodies</div>
       <div class="text-3xl font-black tracking-tight mt-2">Presentación del flujo operativo</div>
-      <div class="text-gray-500 mt-3 max-w-2xl">Usá el sidebar para navegar: Menú, Compra, Órdenes, Cocina, Armado, Entrega y Métricas. Podés poblar datos o simular el flujo completo.</div>
+      <div class="text-gray-500 mt-3 max-w-2xl">Usá el sidebar para navegar: Menú, Familias, Comedor, Compra, Órdenes, Cocina, Armado, Entrega y Métricas.</div>
       <div class="mt-8 flex flex-wrap gap-2">
         <button class="btn btn-primary" id="btnGoMenu"><i class="bi bi-journal-text"></i> Ir a Menú</button>
-        <button class="btn btn-ghost ring-soft" id="btnGoShop"><i class="bi bi-bag-check"></i> Ir a Compra</button>
+        <button class="btn btn-ghost ring-soft" id="btnGoFamilies"><i class="bi bi-people"></i> Ir a Familias</button>
       </div>
     </div>
   `
   $("#btnGoMenu").onclick = () => (route = "menu", render())
-  $("#btnGoShop").onclick = () => (route = "shop", render())
+  $("#btnGoFamilies").onclick = () => (route = "families", render())
 }
 
 const showApp = () => {
   $("#loginView").classList.add("hidden")
   $("#appView").classList.remove("hidden")
-  $("#roleBadge").textContent = `${roleLabel(session()?.role || "")} · demo`
+  $("#roleBadge").textContent = `${roleLabel()} · demo`
   render()
 }
 
@@ -1045,7 +1456,9 @@ const showLogin = () => {
 
 const seedOrders = () => {
   if (state.orders.length) return
-  const mk = (method, accept = false) => {
+  const ap = activeParent()
+  const mk = (method, accept = false, creditOk = true) => {
+    const child = childById(ap?.children?.[0] || state.families.children[0]?.id)
     const id = `O-${uid()}`
     const items = [
       { itemId: "i1", qty: 1 + (Math.random() > 0.7 ? 1 : 0) },
@@ -1053,22 +1466,27 @@ const seedOrders = () => {
       { itemId: "i4", qty: 1 },
     ].filter((x) => x.qty > 0)
     const total = items.reduce((a, x) => a + (state.menu.items.find((m) => m.id === x.itemId)?.price || 0) * x.qty, 0)
+    if (creditOk) spendFromCredit(ap.id, total, { childId: child?.id, kind: "BUFFET", orderId: id })
+    else spendFromCredit(ap.id, ap.credit + total + 1, { childId: child?.id, kind: "BUFFET", orderId: id })
     const o = {
       id,
       createdAt: now(),
-      student: { name: `Alumno ${id.slice(-3)}`, course: ["3°A", "4°B", "5°B", "2°C"][Math.floor(Math.random() * 4)], dni: "00.000.000" },
+      student: { name: child?.name || `Alumno ${id.slice(-3)}`, course: child?.course || "—", dni: child?.dni || "00.000.000" },
       items,
       total,
       payment: { method, at: now() },
       paid: true,
       accepted: accept,
       status: accept ? Status.ACCEPTED : Status.PAID,
+      parentId: ap.id,
+      creditOk,
       events: [{ at: now(), type: "PAID", meta: { method } }, ...(accept ? [{ at: now(), type: "ACCEPTED" }] : [])],
     }
     return o
   }
-  state.orders = [mk("MP", true), mk("Caja", true), mk("MP", false)]
+  state.orders = [mk("MP", true, true), mk("Caja", true, true), mk("MP", false, false)]
   computeArmable()
+  ensureAttendance()
   save()
 }
 
@@ -1114,7 +1532,7 @@ const simulateFlow = async () => {
     o.events.push({ at: now(), type: "DELIVERED" })
     state.delivery.history.unshift({ at: now(), orderId: o.id, type: "DELIVERED" })
   })
-  await Swal.fire({ icon: "success", title: "Flujo completo", text: "Menú → Pago → Aceptación → Cocina → Armado → Entrega → Métricas" })
+  await Swal.fire({ icon: "success", title: "Flujo completo", text: "Menú → Crédito → Compra → Aceptación → Cocina → Armado → Entrega → Métricas" })
   route = "metrics"
   render()
 }
@@ -1141,10 +1559,15 @@ const init = () => {
     const u = $("#loginUser").value
     const p = $("#loginPass").value
     const s = auth.login(u, p)
-    if (!s) return Swal.fire({ icon: "error", title: "Login inválido", text: "Roles: admin/caja/cocina/armado · Password: devfalls" })
     setSession(s)
     showApp()
-    Swal.fire({ icon: "success", title: "Bienvenido", text: `${roleLabel(s.role)} · Devfalls Foodies` })
+    Swal.fire({ icon: "success", title: "Bienvenido", text: `Devfalls Foodies · demo` })
+  }
+
+  $("#btnGoRegister").onclick = async () => {
+    await registerParentFlow()
+    setSession(auth.login("demo", "demo"))
+    showApp()
   }
 }
 

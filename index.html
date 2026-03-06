@@ -46,17 +46,20 @@
         <div class="mt-8 space-y-4">
           <div>
             <div class="text-xs font-bold text-gray-500 tracking-widest uppercase mb-2">Usuario</div>
-            <input id="loginUser" class="input" placeholder="admin / caja / cocina / armado" autocomplete="username" />
+            <input id="loginUser" class="input" placeholder="Cualquier usuario" autocomplete="username" />
           </div>
           <div>
             <div class="text-xs font-bold text-gray-500 tracking-widest uppercase mb-2">Password</div>
-            <input id="loginPass" type="password" class="input" placeholder="devfalls" autocomplete="current-password" />
+            <input id="loginPass" type="password" class="input" placeholder="Cualquier password" autocomplete="current-password" />
           </div>
           <button id="btnLogin" class="btn btn-primary w-full justify-center">
             <i class="bi bi-box-arrow-in-right"></i> Entrar
           </button>
+          <button id="btnGoRegister" class="btn btn-ghost ring-soft w-full justify-center">
+            <i class="bi bi-person-plus"></i> Registrarme (Padre/Madre)
+          </button>
           <div class="text-xs text-gray-500 leading-relaxed">
-            Demo hardcode. Roles: <span class="font-semibold text-gray-900">admin</span>, <span class="font-semibold text-gray-900">caja</span>, <span class="font-semibold text-gray-900">cocina</span>, <span class="font-semibold text-gray-900">armado</span>. Password: <span class="font-semibold text-gray-900">devfalls</span>
+            Demo hardcode: el login siempre funciona. El registro simula padres/madres + asociación de hijos + línea de crédito.
           </div>
         </div>
       </div>
@@ -74,15 +77,15 @@
             </div>
             <div class="flex items-center gap-3">
               <div class="h-10 w-10 rounded-2xl bg-white/10 grid place-items-center"><i class="bi bi-credit-card-2-front"></i></div>
-              <div><div class="font-bold">Pago ≠ Aceptación</div><div class="text-white/70 text-sm">Control operativo antes de producir</div></div>
+              <div><div class="font-bold">Crédito mensual</div><div class="text-white/70 text-sm">Padres cargan saldo para hijos</div></div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="h-10 w-10 rounded-2xl bg-white/10 grid place-items-center"><i class="bi bi-fingerprint"></i></div>
+              <div><div class="font-bold">Asistencia comedor</div><div class="text-white/70 text-sm">Validación por huella (mock)</div></div>
             </div>
             <div class="flex items-center gap-3">
               <div class="h-10 w-10 rounded-2xl bg-white/10 grid place-items-center"><i class="bi bi-fire"></i></div>
               <div><div class="font-bold">Cocina por alimento</div><div class="text-white/70 text-sm">Tabla dinámica y producción parcial</div></div>
-            </div>
-            <div class="flex items-center gap-3">
-              <div class="h-10 w-10 rounded-2xl bg-white/10 grid place-items-center"><i class="bi bi-box-seam"></i></div>
-              <div><div class="font-bold">Armado & Entrega</div><div class="text-white/70 text-sm">Toma de comanda, incidencias, confirmación</div></div>
             </div>
           </div>
           <div class="mt-10 flex items-center gap-3 text-white/70 text-xs">
@@ -115,6 +118,12 @@
           <button class="nav-item px-4 py-3 text-left flex items-center gap-3 ring-soft hover:bg-black/5" data-route="menu">
             <i class="bi bi-journal-text"></i><div><div class="font-bold">Menú</div><div class="text-xs text-gray-500">Publicación y stock</div></div>
           </button>
+          <button class="nav-item px-4 py-3 text-left flex items-center gap-3 ring-soft hover:bg-black/5" data-route="families">
+            <i class="bi bi-people"></i><div><div class="font-bold">Familias</div><div class="text-xs text-gray-500">Hijos + crédito</div></div>
+          </button>
+          <button class="nav-item px-4 py-3 text-left flex items-center gap-3 ring-soft hover:bg-black/5" data-route="dining">
+            <i class="bi bi-clipboard-check"></i><div><div class="font-bold">Comedor</div><div class="text-xs text-gray-500">Asistencia</div></div>
+          </button>
           <button class="nav-item px-4 py-3 text-left flex items-center gap-3 ring-soft hover:bg-black/5" data-route="shop">
             <i class="bi bi-bag-check"></i><div><div class="font-bold">Compra</div><div class="text-xs text-gray-500">Carrito y pago</div></div>
           </button>
@@ -142,6 +151,7 @@
             <div class="flex items-center justify-between"><span class="text-white/80">Pagadas</span><span id="statPaid" class="badge badge-light">0</span></div>
             <div class="flex items-center justify-between"><span class="text-white/80">Aceptadas</span><span id="statAccepted" class="badge badge-light">0</span></div>
             <div class="flex items-center justify-between"><span class="text-white/80">Armables</span><span id="statArmable" class="badge badge-light">0</span></div>
+            <div class="flex items-center justify-between"><span class="text-white/80">Asistencias</span><span id="statAttendance" class="badge badge-light">0</span></div>
           </div>
         </div>
       </aside>
